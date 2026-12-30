@@ -15,6 +15,7 @@ public class MenuScreen extends Screen {
     private Module.Setting dragging, typing;
     private int dragX, scroll;
     private String typed = "", search = "";
+    private boolean moving;
 
     public MenuScreen() {
         super(Text.literal("Shadow Client"));
@@ -77,12 +78,27 @@ public class MenuScreen extends Screen {
         }
         box(context, width / 2 - 70, height - 26, width / 2 + 70, height - 12, 0xF0161922);
         context.drawCenteredTextWithShadow(textRenderer, search.isEmpty() ? "Type to search..." : search, width / 2, height - 23, 0xFF9CA3AF);
+        if (moving) {
+            Overlay.keys.settings.get(0).value = Math.max(0, Math.min(90, mouseX * 100f / width));
+            Overlay.keys.settings.get(1).value = Math.max(0, Math.min(90, mouseY * 100f / height));
+        }
+        Overlay.drawKeys(context);
         context.drawCenteredTextWithShadow(textRenderer, "LMB on/off  RMB settings  RMB on value: type", width / 2, height - 10, 0xFF6B7280);
+    }
+
+    private boolean overKeys(double x, double y) {
+        float size = Overlay.keys.get("Size");
+        double left = width * Overlay.keys.get("X") / 100, top = height * Overlay.keys.get("Y") / 100;
+        return Overlay.keys.on && x >= left && x < left + Overlay.WIDTH * size && y >= top && y < top + 14 * size;
     }
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         applyTyped();
+        if (overKeys(click.x(), click.y())) {
+            moving = true;
+            return true;
+        }
         if (click.y() < TOP + 18 || click.y() >= height - 32) return true;
         for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
@@ -128,11 +144,16 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseReleased(Click click) {
         dragging = null;
+        moving = false;
         return super.mouseReleased(click);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (overKeys(mouseX, mouseY)) {
+            Overlay.keys.settings.get(2).change(vertical > 0 ? 1 : -1);
+            return true;
+        }
         scroll = Math.max(0, scroll - (int) (vertical * ROW));
         return true;
     }

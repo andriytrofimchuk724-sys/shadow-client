@@ -18,6 +18,7 @@ import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.ActionResult;
@@ -37,10 +38,10 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class CtrlMenu implements ClientModInitializer {
-    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 5, 90, 5).set("Crits", 1, 0, 1, 1);
+    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 15, 0, 90, 5).set("Cooldown", 1, 0.1f, 1, 0.1f).set("Crits", 1, 0, 1, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
     static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
-    static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1);
+    static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1).set("Crystal", 6, 0, 12, 1);
     static final Module gapple = new Module("Combat", "AutoGapple").set("HP", 12, 1, 20, 1);
     static final Module fly = new Module("Movement", "Fly").set("Speed", 1, 1, 5, 1);
     static final Module sprint = new Module("Movement", "AutoSprint");
@@ -48,11 +49,11 @@ public class CtrlMenu implements ClientModInitializer {
     static final Module walk = new Module("Movement", "AutoWalk");
     static final Module bright = new Module("Render", "Fullbright");
     static final Module weather = new Module("Render", "NoWeather");
-    static final Module esp = new Module("Render", "ESP");
+    static final Module esp = new Module("Render", "ESP").set("Effect", 0, 0, 4, 1);
     static final Module respawn = new Module("Player", "AutoRespawn");
     static final Module eat = new Module("Player", "AutoEat").set("Food", 14, 1, 19, 1);
     static final Module afk = new Module("Utility", "AntiAFK");
-    static final Module hud = new Module("Utility", "HUD");
+    static final Module crystalAura = new Module("Combat", "CrystalAura").set("Radius", 4.5f, 2, 4.5f, 0.5f).set("MinHP", 8, 0, 20, 1).set("SelfDist", 3, 0, 6, 0.5f).set("SaveRes", 1, 0, 1, 1).set("Delay", 4, 1, 20, 1);
 
     static final Module trigger = new Module("Combat", "TriggerBot");
     static final Module weapon = new Module("Combat", "AutoWeapon");
@@ -64,7 +65,7 @@ public class CtrlMenu implements ClientModInitializer {
 
     static final Module bow = new Module("Combat", "AutoBow").set("Charge", 20, 5, 20, 1);
     static final Module bowAim = new Module("Combat", "BowAim").set("Range", 30, 10, 50, 5);
-    static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f).set("Count", 2, 1, 10, 1).set("Delay", 2, 1, 10, 1);
+    static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f).set("Count", 2, 1, 10, 1).set("Delay", 2, 1, 10, 1).set("NoSelf", 1, 0, 1, 1);
 
     private static Entity lookTarget;
     private static float lookSpeed;
@@ -80,7 +81,8 @@ public class CtrlMenu implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        hud.on = true;
+        Overlay.keys.on = true;
+        Overlay.notify.on = true;
         load();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         UseBlockCallback.EVENT.register((user, world, hand, hit) -> {
@@ -97,20 +99,19 @@ public class CtrlMenu implements ClientModInitializer {
         HudRenderCallback.EVENT.register((context, counter) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             frame(client, counter.getTickProgress(false));
-            if (!hud.on || client.player == null || client.currentScreen != null) return;
-            context.drawTextWithShadow(client.textRenderer, "Shadow Client | " + client.getCurrentFps() + " FPS", 4, 4, 0xFFC4B5FD);
-            context.drawTextWithShadow(client.textRenderer, "XYZ " + client.player.getBlockPos().toShortString(), 4, 15, 0xFFFFFFFF);
-            int y = 28;
-            for (Module m : Module.ALL) {
-                if (!m.on || m == hud) continue;
-                context.drawTextWithShadow(client.textRenderer, m.name, 4, y, 0xFFA78BFA);
-                y += 10;
-            }
+            if (client.player == null || client.currentScreen != null) return;
+            Overlay.drawKeys(context);
+            Overlay.drawNotes(context);
         });
+    }
+
+    public static boolean outlined(Entity entity) {
+        return esp.on && entity instanceof PlayerEntity && entity != MinecraftClient.getInstance().player;
     }
 
     static void toggle(Module m) {
         m.on = !m.on;
+        Overlay.push(m);
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
         if (m.on || player == null) return;
@@ -124,7 +125,7 @@ public class CtrlMenu implements ClientModInitializer {
         if (m == bright) player.removeStatusEffect(StatusEffects.NIGHT_VISION);
         if (m == walk) client.options.forwardKey.setPressed(false);
         if (m == sneak) client.options.sneakKey.setPressed(false);
-        if (m == esp) for (PlayerEntity other : client.world.getPlayers()) other.setGlowing(false);
+        if (m == crystalAura) client.options.attackKey.setPressed(false);
     }
 
     private void tick(MinecraftClient client) {
@@ -162,11 +163,12 @@ public class CtrlMenu implements ClientModInitializer {
         ticks++;
         if (client.currentScreen == null && player.isAlive()) {
             useFood(client, player);
+            if (aura.on) killAura(client, player);
+            if (crystalAura.on && !eating) crystalAura(client, player);
             if (!eating) {
                 if (crystal.on) crystals(client, player);
                 if (aim.on) aimBot(client, player);
                 if (web.on && ticks % (int) web.get("Delay") == 0) autoWeb(client, player);
-                if (aura.on) killAura(client, player);
                 if (trigger.on && client.targetedEntity instanceof PlayerEntity victim
                         && player.getAttackCooldownProgress(0) >= 1) {
                     client.interactionManager.attackEntity(player, victim);
@@ -201,7 +203,7 @@ public class CtrlMenu implements ClientModInitializer {
         if (sprint.on && moving && !engaged) player.setSprinting(true);
         if (bhop.on && moving && !engaged && player.isOnGround()) player.jump();
         if (weather.on) client.world.setRainGradient(0);
-        if (esp.on) for (PlayerEntity other : client.world.getPlayers()) if (other != player) other.setGlowing(true);
+        if (esp.on && esp.get("Effect") > 0 && ticks % 4 == 0) effects(client, player);
         if (afk.on && ticks % 200 == 0) player.swingHand(Hand.MAIN_HAND);
     }
 
@@ -249,31 +251,31 @@ public class CtrlMenu implements ClientModInitializer {
         PlayerEntity target = nearest(client, player, aura.get("Range"), 360);
         if (target == null) return;
         engaged = true;
-        lookTarget = target;
-        lookSpeed = aura.get("Turn");
-        if (!aligned(player, target.getBoundingBox().getCenter())) return;
-
+        if (aura.get("Turn") > 0) {
+            lookTarget = target;
+            lookSpeed = aura.get("Turn");
+        }
+        if (player.getAttackCooldownProgress(0) < aura.get("Cooldown") - 0.01f) return;
         boolean canCrit = aura.get("Crits") > 0 && !player.getAbilities().flying
                 && !player.isTouchingWater() && !player.isClimbing();
         if (canCrit) {
             if (player.isOnGround()) {
-                if (player.getAttackCooldownProgress(0) >= 0.5f) player.jump();
+                player.jump();
                 return;
             }
-            if (player.getVelocity().y >= 0 || player.fallDistance <= 0) return;
-            if (player.isSprinting()) {
-                player.setSprinting(false);
-                return;
-            }
+            if (player.getVelocity().y >= 0) return;
+            player.setSprinting(false);
         }
-        if (player.getAttackCooldownProgress(0) >= 1) {
-            client.interactionManager.attackEntity(player, target);
-            player.swingHand(Hand.MAIN_HAND);
-        }
+        client.interactionManager.attackEntity(player, target);
+        player.swingHand(Hand.MAIN_HAND);
     }
 
     private void totem(MinecraftClient client, ClientPlayerEntity player) {
-        if (health(player) > totem.get("HP") || player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
+        if (player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
+        double near = totem.get("Crystal");
+        boolean danger = near > 0 && !client.world.getEntitiesByClass(EndCrystalEntity.class,
+                player.getBoundingBox().expand(near), e -> player.distanceTo(e) <= near).isEmpty();
+        if (!danger && health(player) > totem.get("HP")) return;
         for (int i = 0; i < 36; i++) {
             if (!player.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
             int slot = i < 9 ? i + 36 : i;
@@ -375,6 +377,7 @@ public class CtrlMenu implements ClientModInitializer {
         for (int n = 0; n < (int) web.get("Count"); n++) {
             BlockPos pos = spots[n];
             if (!client.world.isAir(pos)) continue;
+            if (web.get("NoSelf") > 0 && player.getBoundingBox().intersects(new Box(pos))) continue;
             for (Direction d : Direction.values()) {
                 BlockPos support = pos.offset(d);
                 if (client.world.isAir(support)) continue;
@@ -388,6 +391,85 @@ public class CtrlMenu implements ClientModInitializer {
                 player.getInventory().setSelectedSlot(previous);
                 return;
             }
+        }
+    }
+
+    private void crystalAura(MinecraftClient client, ClientPlayerEntity player) {
+        client.options.attackKey.setPressed(false);
+        if (health(player) < crystalAura.get("MinHP")) return;
+        double range = crystalAura.get("Radius");
+        PlayerEntity target = nearest(client, player, range + 1, 360);
+        if (target == null) return;
+        if (crystalAura.get("SaveRes") > 0 && !client.world.getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB)) return;
+
+        BlockPos best = null;
+        for (Direction d : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+            BlockPos pos = target.getBlockPos().down().offset(d);
+            Vec3d above = Vec3d.ofCenter(pos.up());
+            if (client.world.isAir(pos.down()) || client.world.getBlockState(pos).getHardness(client.world, pos) < 0
+                    && !client.world.getBlockState(pos).isOf(Blocks.BEDROCK)) continue;
+            if (player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > range
+                    || new Vec3d(player.getX(), player.getY(), player.getZ()).distanceTo(above) < crystalAura.get("SelfDist")) continue;
+            boolean ready = client.world.getBlockState(pos).isOf(Blocks.OBSIDIAN) || client.world.getBlockState(pos).isOf(Blocks.BEDROCK);
+            if (best == null || ready) best = pos;
+            if (ready) break;
+        }
+        if (best == null) return;
+        BlockPos up = best.up();
+        boolean delayed = ticks % (int) crystalAura.get("Delay") != 0;
+
+        for (EndCrystalEntity c : client.world.getEntitiesByClass(EndCrystalEntity.class, new Box(up), e -> true)) {
+            if (delayed) return;
+            face(player, c.getBoundingBox().getCenter(), 180);
+            client.interactionManager.attackEntity(player, c);
+            player.swingHand(Hand.MAIN_HAND);
+            return;
+        }
+        if (!client.world.isAir(up)) return;
+
+        var state = client.world.getBlockState(best);
+        if (state.isOf(Blocks.OBSIDIAN) || state.isOf(Blocks.BEDROCK)) {
+            if (!delayed) place(client, player, Items.END_CRYSTAL, best, up);
+        } else if (state.isAir()) {
+            if (!delayed) place(client, player, Items.OBSIDIAN, best.down(), best);
+        } else {
+            int tool = player.getInventory().getSelectedSlot();
+            for (int i = 0; i < 9; i++) {
+                if (player.getInventory().getStack(i).getMiningSpeedMultiplier(state)
+                        > player.getInventory().getStack(tool).getMiningSpeedMultiplier(state)) tool = i;
+            }
+            player.getInventory().setSelectedSlot(tool);
+            lookTarget = null;
+            face(player, Vec3d.ofCenter(best).add(0, 0.49, 0), 180);
+            client.options.attackKey.setPressed(true);
+        }
+    }
+
+    private void place(MinecraftClient client, ClientPlayerEntity player, net.minecraft.item.Item item, BlockPos support, BlockPos result) {
+        for (int i = 0; i < 9; i++) {
+            if (!player.getInventory().getStack(i).isOf(item)) continue;
+            player.getInventory().setSelectedSlot(i);
+            Vec3d top = Vec3d.ofCenter(support).add(0, 0.5, 0);
+            face(player, top, 180);
+            client.interactionManager.interactBlock(player, Hand.MAIN_HAND, new BlockHitResult(top, Direction.UP, support, false));
+            player.swingHand(Hand.MAIN_HAND);
+            obsidian = null;
+            return;
+        }
+    }
+
+    private void effects(MinecraftClient client, ClientPlayerEntity player) {
+        var particle = switch ((int) esp.get("Effect")) {
+            case 1 -> ParticleTypes.FLAME;
+            case 2 -> ParticleTypes.SOUL_FIRE_FLAME;
+            case 3 -> ParticleTypes.HEART;
+            default -> ParticleTypes.END_ROD;
+        };
+        for (PlayerEntity other : client.world.getPlayers()) {
+            if (other == player) continue;
+            double angle = ticks * 0.2;
+            client.world.addParticleClient(particle, other.getX() + Math.cos(angle) * 0.7, other.getY() + 1,
+                    other.getZ() + Math.sin(angle) * 0.7, 0, 0.02, 0);
         }
     }
 
