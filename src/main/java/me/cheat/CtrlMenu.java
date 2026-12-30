@@ -49,7 +49,7 @@ public class CtrlMenu implements ClientModInitializer {
     static final Module walk = new Module("Movement", "AutoWalk");
     static final Module bright = new Module("Render", "Fullbright");
     static final Module weather = new Module("Render", "NoWeather");
-    static final Module esp = new Module("Render", "ESP").set("Effect", 0, 0, 4, 1);
+    static final Module esp = new Module("Render", "ESP").set("Effect", 0, 0, 4, 1).set("Color", 4, 0, 5, 1).set("Wall", 1, 0, 5, 1);
     static final Module respawn = new Module("Player", "AutoRespawn");
     static final Module eat = new Module("Player", "AutoEat").set("Food", 14, 1, 19, 1);
     static final Module afk = new Module("Utility", "AntiAFK");
@@ -67,6 +67,10 @@ public class CtrlMenu implements ClientModInitializer {
     static final Module bowAim = new Module("Combat", "BowAim").set("Range", 30, 10, 50, 5);
     static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f).set("Count", 2, 1, 10, 1).set("Delay", 2, 1, 10, 1).set("NoSelf", 1, 0, 1, 1);
 
+    static final Module hole = new Module("Player", "SelfHole");
+    static final Module noKnock = new Module("Combat", "NoKnockback");
+    private int holeY = Integer.MIN_VALUE;
+    public static boolean mining;
     private static Entity lookTarget;
     private static float lookSpeed;
     private static long lastFrame;
@@ -85,6 +89,13 @@ public class CtrlMenu implements ClientModInitializer {
         Overlay.notify.on = true;
         load();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            ClientPlayerEntity p = client.player;
+            if (p == null || !noKnock.on || p.hurtTime < 8) return;
+            Vec3d speed = p.getVelocity();
+            boolean keepY = aura.on || client.options.jumpKey.isPressed();
+            p.setVelocity(0, keepY ? speed.y : Math.min(speed.y, 0), 0);
+        });
         UseBlockCallback.EVENT.register((user, world, hand, hit) -> {
             if (world.isClient() && crystal.on && hand == Hand.MAIN_HAND && user.getMainHandStack().isOf(Items.OBSIDIAN)) {
                 obsidian = hit.getBlockPos().offset(hit.getSide());
@@ -103,6 +114,15 @@ public class CtrlMenu implements ClientModInitializer {
             Overlay.drawKeys(context);
             Overlay.drawNotes(context);
         });
+    }
+
+    public static int outlineColor(Entity entity) {
+        ClientPlayerEntity self = MinecraftClient.getInstance().player;
+        boolean hidden = self != null && !self.canSee(entity);
+        int pick = (int) esp.get(hidden ? "Wall" : "Color");
+        int[] colors = {0xFFFFFF, 0xFF3B3B, 0x3BFF6A, 0x3B9DFF, 0xB46CFF};
+        if (pick < 5) return colors[pick];
+        return java.awt.Color.HSBtoRGB((System.currentTimeMillis() % 3000) / 3000f, 0.8f, 1) & 0xFFFFFF;
     }
 
     public static boolean outlined(Entity entity) {
@@ -125,7 +145,7 @@ public class CtrlMenu implements ClientModInitializer {
         if (m == bright) player.removeStatusEffect(StatusEffects.NIGHT_VISION);
         if (m == walk) client.options.forwardKey.setPressed(false);
         if (m == sneak) client.options.sneakKey.setPressed(false);
-        if (m == crystalAura) client.options.attackKey.setPressed(false);
+        if (m == crystalAura) mining = false;
     }
 
     private void tick(MinecraftClient client) {
@@ -150,6 +170,7 @@ public class CtrlMenu implements ClientModInitializer {
         engaged = false;
         if (totem.on && player.isAlive() && player.currentScreenHandler == player.playerScreenHandler) totem(client, player);
         lookTarget = null;
+        mining = false;
         if (client.currentScreen == null && player.isUsingItem() && player.getActiveItem().isOf(Items.BOW)) {
             if (bowAim.on) {
                 PlayerEntity target = nearest(client, player, bowAim.get("Range"), 120);
@@ -164,7 +185,9 @@ public class CtrlMenu implements ClientModInitializer {
         if (client.currentScreen == null && player.isAlive()) {
             useFood(client, player);
             if (aura.on) killAura(client, player);
-            if (crystalAura.on && !eating) crystalAura(client, player);
+            if (crystalAura.on && !eating && !hole.on) crystalAura(client, player);
+            if (hole.on) selfHole(client, player);
+            else holeY = Integer.MIN_VALUE;
             if (!eating) {
                 if (crystal.on) crystals(client, player);
                 if (aim.on) aimBot(client, player);
@@ -395,7 +418,6 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void crystalAura(MinecraftClient client, ClientPlayerEntity player) {
-        client.options.attackKey.setPressed(false);
         if (health(player) < crystalAura.get("MinHP")) return;
         double range = crystalAura.get("Radius");
         PlayerEntity target = nearest(client, player, range + 1, 360);
@@ -406,6 +428,7 @@ public class CtrlMenu implements ClientModInitializer {
         for (Direction d : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
             BlockPos pos = target.getBlockPos().down().offset(d);
             Vec3d above = Vec3d.ofCenter(pos.up());
+            if (!client.world.isAir(pos.up()) && client.world.getEntitiesByClass(EndCrystalEntity.class, new Box(pos.up()), e -> true).isEmpty()) continue;
             if (client.world.isAir(pos.down()) || client.world.getBlockState(pos).getHardness(client.world, pos) < 0
                     && !client.world.getBlockState(pos).isOf(Blocks.BEDROCK)) continue;
             if (player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > range
@@ -441,7 +464,9 @@ public class CtrlMenu implements ClientModInitializer {
             player.getInventory().setSelectedSlot(tool);
             lookTarget = null;
             face(player, Vec3d.ofCenter(best).add(0, 0.49, 0), 180);
-            client.options.attackKey.setPressed(true);
+            mining = true;
+            client.interactionManager.updateBlockBreakingProgress(best, Direction.UP);
+            player.swingHand(Hand.MAIN_HAND);
         }
     }
 
@@ -471,6 +496,31 @@ public class CtrlMenu implements ClientModInitializer {
             client.world.addParticleClient(particle, other.getX() + Math.cos(angle) * 0.7, other.getY() + 1,
                     other.getZ() + Math.sin(angle) * 0.7, 0, 0.02, 0);
         }
+    }
+
+    private void selfHole(MinecraftClient client, ClientPlayerEntity player) {
+        if (holeY == Integer.MIN_VALUE) holeY = player.getBlockPos().getY();
+        BlockPos below = player.getBlockPos().down();
+        var state = client.world.getBlockState(below);
+        boolean done = player.getBlockPos().getY() < holeY && player.isOnGround();
+        boolean unsafe = client.world.isAir(below.down()) || state.getHardness(client.world, below) < 0;
+        if (done || (unsafe && player.isOnGround())) {
+            holeY = Integer.MIN_VALUE;
+            toggle(hole);
+            return;
+        }
+        Vec3d speed = player.getVelocity();
+        player.setVelocity((below.getX() + 0.5 - player.getX()) * 0.3, speed.y, (below.getZ() + 0.5 - player.getZ()) * 0.3);
+        if (!player.isOnGround()) return;
+        int tool = player.getInventory().getSelectedSlot();
+        for (int i = 0; i < 9; i++) {
+            if (player.getInventory().getStack(i).getMiningSpeedMultiplier(state)
+                    > player.getInventory().getStack(tool).getMiningSpeedMultiplier(state)) tool = i;
+        }
+        player.getInventory().setSelectedSlot(tool);
+        mining = true;
+        client.interactionManager.updateBlockBreakingProgress(below, Direction.UP);
+        player.swingHand(Hand.MAIN_HAND);
     }
 
     private static Path file() {

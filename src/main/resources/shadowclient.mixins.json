@@ -2,6 +2,6 @@
   "required": true,
   "package": "me.cheat.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["OutlineMixin"],
+  "client": ["OutlineMixin", "ColorMixin"],
   "injectors": { "defaultRequire": 1 }
 }
