@@ -64,7 +64,7 @@ public class CtrlMenu implements ClientModInitializer {
 
     static final Module bow = new Module("Combat", "AutoBow").set("Charge", 20, 5, 20, 1);
     static final Module bowAim = new Module("Combat", "BowAim").set("Range", 30, 10, 50, 5);
-    static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f);
+    static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f).set("Count", 2, 1, 10, 1).set("Delay", 2, 1, 10, 1);
 
     private static Entity lookTarget;
     private static float lookSpeed;
@@ -72,6 +72,7 @@ public class CtrlMenu implements ClientModInitializer {
     private BlockPos obsidian;
     private int obsidianSlot, crystalTicks;
     private boolean placed;
+    private float startYaw, startPitch;
 
     private boolean jumpWasDown;
     private boolean ctrlWasDown, engaged, eating;
@@ -86,6 +87,8 @@ public class CtrlMenu implements ClientModInitializer {
             if (world.isClient() && crystal.on && hand == Hand.MAIN_HAND && user.getMainHandStack().isOf(Items.OBSIDIAN)) {
                 obsidian = hit.getBlockPos().offset(hit.getSide());
                 obsidianSlot = user.getInventory().getSelectedSlot();
+                startYaw = user.getYaw();
+                startPitch = user.getPitch();
                 crystalTicks = 0;
                 placed = false;
             }
@@ -144,6 +147,7 @@ public class CtrlMenu implements ClientModInitializer {
         }
 
         engaged = false;
+        if (totem.on && player.isAlive() && player.currentScreenHandler == player.playerScreenHandler) totem(client, player);
         lookTarget = null;
         if (client.currentScreen == null && player.isUsingItem() && player.getActiveItem().isOf(Items.BOW)) {
             if (bowAim.on) {
@@ -157,12 +161,11 @@ public class CtrlMenu implements ClientModInitializer {
         }
         ticks++;
         if (client.currentScreen == null && player.isAlive()) {
-            if (totem.on) totem(client, player);
             useFood(client, player);
             if (!eating) {
                 if (crystal.on) crystals(client, player);
                 if (aim.on) aimBot(client, player);
-                if (web.on && ticks % 5 == 0) autoWeb(client, player);
+                if (web.on && ticks % (int) web.get("Delay") == 0) autoWeb(client, player);
                 if (aura.on) killAura(client, player);
                 if (trigger.on && client.targetedEntity instanceof PlayerEntity victim
                         && player.getAttackCooldownProgress(0) >= 1) {
@@ -332,6 +335,8 @@ public class CtrlMenu implements ClientModInitializer {
 
     private void finishCrystal(ClientPlayerEntity player) {
         player.getInventory().setSelectedSlot(obsidianSlot);
+        player.setYaw(startYaw);
+        player.setPitch(startPitch);
         obsidian = null;
     }
 
@@ -359,17 +364,30 @@ public class CtrlMenu implements ClientModInitializer {
     private void autoWeb(MinecraftClient client, ClientPlayerEntity player) {
         PlayerEntity target = nearest(client, player, web.get("Range"), 360);
         if (target == null) return;
-        BlockPos pos = target.getBlockPos();
-        BlockPos below = pos.down();
-        if (!client.world.isAir(pos) || client.world.isAir(below)) return;
-        for (int i = 0; i < 9; i++) {
-            if (!player.getInventory().getStack(i).isOf(Items.COBWEB)) continue;
-            player.getInventory().setSelectedSlot(i);
-            Vec3d top = Vec3d.ofCenter(below).add(0, 0.5, 0);
-            face(player, top, 180);
-            client.interactionManager.interactBlock(player, Hand.MAIN_HAND, new BlockHitResult(top, Direction.UP, below, false));
-            player.swingHand(Hand.MAIN_HAND);
-            return;
+        int slot = -1;
+        for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(Items.COBWEB)) slot = i;
+        if (slot < 0) return;
+
+        BlockPos feet = target.getBlockPos();
+        BlockPos head = feet.up();
+        BlockPos[] spots = {feet, head, feet.north(), feet.south(), feet.east(), feet.west(),
+                head.north(), head.south(), head.east(), head.west()};
+        for (int n = 0; n < (int) web.get("Count"); n++) {
+            BlockPos pos = spots[n];
+            if (!client.world.isAir(pos)) continue;
+            for (Direction d : Direction.values()) {
+                BlockPos support = pos.offset(d);
+                if (client.world.isAir(support)) continue;
+                Direction side = d.getOpposite();
+                Vec3d hit = Vec3d.ofCenter(support).add(Vec3d.of(side.getVector()).multiply(0.5));
+                if (player.getEyePos().distanceTo(hit) > 4.5) continue;
+                int previous = player.getInventory().getSelectedSlot();
+                player.getInventory().setSelectedSlot(slot);
+                client.interactionManager.interactBlock(player, Hand.MAIN_HAND, new BlockHitResult(hit, side, support, false));
+                player.swingHand(Hand.MAIN_HAND);
+                player.getInventory().setSelectedSlot(previous);
+                return;
+            }
         }
     }
 

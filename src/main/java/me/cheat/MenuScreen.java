@@ -92,7 +92,11 @@ public class MenuScreen extends Screen {
                 if (!shown(m, CATEGORIES[c])) continue;
                 if (click.y() >= y && click.y() < y + ROW) {
                     if (click.button() == 2) binding = m;
-                    else if (click.button() == 1 || click.x() >= x + W - 15) m.expanded = !m.expanded;
+                    else if (click.button() == 1 || click.x() >= x + W - 15) {
+                        boolean open = !m.expanded;
+                        for (Module other : Module.ALL) other.expanded = false;
+                        m.expanded = open;
+                    }
                     else CtrlMenu.toggle(m);
                     return true;
                 }
