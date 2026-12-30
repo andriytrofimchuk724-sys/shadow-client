@@ -3,77 +3,98 @@ package me.cheat;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
-    private static final String[] TITLES = {"Combat", "Movement", "Render", "Player", "Utilities"};
-    private static final String[][] MODULES = {
-        {"KillAura", "AimBot", "AutoTotem"},
-        {"Fly", "AutoSprint", "BunnyHop"},
-        {"Fullbright", "NoWeather"},
-        {"AutoRespawn"},
-        {"AntiAFK"}
-    };
-    private static final int W = 76, GAP = 4, ROW = 18, TOP = 40, HEIGHT = 92;
+    private static final String[] CATEGORIES = {"Combat", "Movement", "Render", "Player", "Utility"};
+    private static final int W = 88, GAP = 4, ROW = 16, TOP = 28;
+    private Module binding;
 
     public MenuScreen() {
         super(Text.literal("Shadow Client"));
     }
 
     private int panelX(int column) {
-        return width / 2 - (TITLES.length * (W + GAP) - GAP) / 2 + column * (W + GAP);
+        return width / 2 - (CATEGORIES.length * (W + GAP) - GAP) / 2 + column * (W + GAP);
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, TOP - 16, 0xFFFFFFFF);
-        for (int c = 0; c < TITLES.length; c++) {
+        context.fill(0, 0, width, height, 0x90000000);
+        context.drawCenteredTextWithShadow(textRenderer, "Shadow Client", width / 2, 8, 0xFFC4B5FD);
+        for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
-            round(context, x, TOP, x + W, TOP + HEIGHT, 0xF00E1016);
-            context.fill(x + 6, TOP + 17, x + W - 6, TOP + 18, 0xFF8B5CF6);
-            context.drawTextWithShadow(textRenderer, TITLES[c], x + 6, TOP + 6, 0xFFFFFFFF);
-            for (int r = 0; r < MODULES[c].length; r++) {
-                String name = MODULES[c][r];
-                boolean on = CtrlMenu.enabled.contains(name);
-                int y = TOP + 22 + r * ROW;
-                boolean hover = mouseX >= x + 3 && mouseX < x + W - 3 && mouseY >= y && mouseY < y + ROW - 2;
-                round(context, x + 3, y, x + W - 3, y + ROW - 2, on ? 0xFF4C3A8C : hover ? 0xFF262A36 : 0xFF171A22);
-                context.drawTextWithShadow(textRenderer, name, x + 6, y + 4, on ? 0xFFFFFFFF : 0xFF8A8F99);
-                if (on) context.fill(x + W - 8, y + 6, x + W - 5, y + 9, 0xFFC4B5FD);
+            context.fillGradient(x, TOP, x + W, TOP + 18, 0xFF8B5CF6, 0xFF4C1D95);
+            context.drawCenteredTextWithShadow(textRenderer, CATEGORIES[c], x + W / 2, TOP + 5, 0xFFFFFFFF);
+            int y = TOP + 18;
+            for (Module m : Module.ALL) {
+                if (!m.category.equals(CATEGORIES[c])) continue;
+                boolean hover = mouseX >= x && mouseX < x + W && mouseY >= y && mouseY < y + ROW;
+                context.fill(x, y, x + W, y + ROW, m.on ? 0xF03B2D6B : hover ? 0xF0252935 : 0xF012141B);
+                if (m.on) context.fill(x, y, x + 2, y + ROW, 0xFFC4B5FD);
+                String label = binding == m ? "Press key..." : m.name;
+                context.drawTextWithShadow(textRenderer, label, x + 5, y + 4, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
+                if (m.key >= 0 && hover) {
+                    String key = InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
+                    context.drawTextWithShadow(textRenderer, "[" + key + "]", x + 2, height - 26, 0xFFC4B5FD);
+                }
+                y += ROW;
+                if (!m.expanded) continue;
+                for (Module.Setting s : m.settings) {
+                    context.fill(x, y, x + W, y + ROW, 0xF01C1F2A);
+                    String value = s.value == (int) s.value ? String.valueOf((int) s.value) : String.valueOf(s.value);
+                    context.drawTextWithShadow(textRenderer, s.name + ": " + value, x + 9, y + 4, 0xFFD1D5DB);
+                    y += ROW;
+                }
             }
         }
-    }
-
-    private static void round(DrawContext context, int x1, int y1, int x2, int y2, int color) {
-        context.fill(x1 + 2, y1, x2 - 2, y1 + 1, color);
-        context.fill(x1 + 1, y1 + 1, x2 - 1, y1 + 2, color);
-        context.fill(x1, y1 + 2, x2, y2 - 2, color);
-        context.fill(x1 + 1, y2 - 2, x2 - 1, y2 - 1, color);
-        context.fill(x1 + 2, y2 - 1, x2 - 2, y2, color);
+        context.drawCenteredTextWithShadow(textRenderer, "LMB: on/off  RMB: settings  Wheel click: bind", width / 2, height - 14, 0xFF9CA3AF);
     }
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
-        for (int c = 0; c < TITLES.length; c++) {
-            for (int r = 0; r < MODULES[c].length; r++) {
-                int x = panelX(c) + 3, y = TOP + 22 + r * ROW;
-                if (click.x() >= x && click.x() < x + W - 6 && click.y() >= y && click.y() < y + ROW - 2) {
-                    toggle(MODULES[c][r]);
+        for (int c = 0; c < CATEGORIES.length; c++) {
+            int x = panelX(c);
+            if (click.x() < x || click.x() >= x + W) continue;
+            int y = TOP + 18;
+            for (Module m : Module.ALL) {
+                if (!m.category.equals(CATEGORIES[c])) continue;
+                if (click.y() >= y && click.y() < y + ROW) {
+                    if (click.button() == 0) CtrlMenu.toggle(m);
+                    else if (click.button() == 1) m.expanded = !m.expanded;
+                    else binding = m;
                     return true;
+                }
+                y += ROW;
+                if (!m.expanded) continue;
+                for (Module.Setting s : m.settings) {
+                    if (click.y() >= y && click.y() < y + ROW) {
+                        s.change(click.button() == 1 ? -1 : 1);
+                        return true;
+                    }
+                    y += ROW;
                 }
             }
         }
         return super.mouseClicked(click, doubled);
     }
 
-    private void toggle(String name) {
-        if (CtrlMenu.enabled.remove(name)) {
-            if (name.equals("Fly")) CtrlMenu.disableFly(client.player);
-            if (name.equals("Fullbright")) client.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
-        } else {
-            CtrlMenu.enabled.add(name);
-        }
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        if (binding == null) return super.keyPressed(input);
+        int key = input.key();
+        binding.key = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE ? -1 : key;
+        binding.keyWasDown = true;
+        binding = null;
+        return true;
+    }
+
+    @Override
+    public void removed() {
+        CtrlMenu.save();
     }
 
     @Override
