@@ -30,17 +30,27 @@ public class MenuScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, TOP - 16, 0xFFFFFFFF);
         for (int c = 0; c < TITLES.length; c++) {
             int x = panelX(c);
-            context.fill(x, TOP, x + W, TOP + HEIGHT, 0xE6101218);
+            round(context, x, TOP, x + W, TOP + HEIGHT, 0xF00E1016);
+            context.fill(x + 6, TOP + 17, x + W - 6, TOP + 18, 0xFF8B5CF6);
             context.drawTextWithShadow(textRenderer, TITLES[c], x + 6, TOP + 6, 0xFFFFFFFF);
             for (int r = 0; r < MODULES[c].length; r++) {
                 String name = MODULES[c][r];
                 boolean on = CtrlMenu.enabled.contains(name);
                 int y = TOP + 22 + r * ROW;
-                context.fill(x + 3, y, x + W - 3, y + ROW - 2, on ? 0xFF2A2F3D : 0xFF181B23);
+                boolean hover = mouseX >= x + 3 && mouseX < x + W - 3 && mouseY >= y && mouseY < y + ROW - 2;
+                round(context, x + 3, y, x + W - 3, y + ROW - 2, on ? 0xFF4C3A8C : hover ? 0xFF262A36 : 0xFF171A22);
                 context.drawTextWithShadow(textRenderer, name, x + 6, y + 4, on ? 0xFFFFFFFF : 0xFF8A8F99);
-                if (on) context.fill(x + W - 8, y + 6, x + W - 5, y + 9, 0xFF7C9CFF);
+                if (on) context.fill(x + W - 8, y + 6, x + W - 5, y + 9, 0xFFC4B5FD);
             }
         }
+    }
+
+    private static void round(DrawContext context, int x1, int y1, int x2, int y2, int color) {
+        context.fill(x1 + 2, y1, x2 - 2, y1 + 1, color);
+        context.fill(x1 + 1, y1 + 1, x2 - 1, y1 + 2, color);
+        context.fill(x1, y1 + 2, x2, y2 - 2, color);
+        context.fill(x1 + 1, y2 - 2, x2 - 1, y2 - 1, color);
+        context.fill(x1 + 2, y2 - 1, x2 - 2, y2, color);
     }
 
     @Override
