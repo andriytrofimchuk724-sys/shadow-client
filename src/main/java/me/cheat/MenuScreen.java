@@ -14,7 +14,7 @@ public class MenuScreen extends Screen {
     private Module binding;
     private Module.Setting dragging, typing;
     private int dragX, scroll;
-    private String typed = "", search = "";
+    private String typed = "", search = "", status = "CFG: LMB load, RMB save";
     private boolean moving;
 
     public MenuScreen() {
@@ -82,6 +82,11 @@ public class MenuScreen extends Screen {
             Overlay.keys.settings.get(0).value = Math.max(0, Math.min(90, mouseX * 100f / width));
             Overlay.keys.settings.get(1).value = Math.max(0, Math.min(90, mouseY * 100f / height));
         }
+        for (int i = 0; i < 5; i++) {
+            box(context, 4 + i * 16, height - 26, 18 + i * 16, height - 12, java.nio.file.Files.exists(CtrlMenu.slot(i + 1)) ? 0xFF4A78C8 : 0xFF161922);
+            context.drawCenteredTextWithShadow(textRenderer, String.valueOf(i + 1), 11 + i * 16, height - 23, 0xFFFFFFFF);
+        }
+        context.drawTextWithShadow(textRenderer, status, 4, 3, 0xFF93C5FD);
         Overlay.drawKeys(context);
         context.drawCenteredTextWithShadow(textRenderer, "LMB on/off  RMB settings  RMB on value: type", width / 2, height - 10, 0xFF6B7280);
     }
@@ -95,6 +100,16 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         applyTyped();
+        if (click.y() >= height - 26 && click.y() < height - 12 && click.x() >= 4 && click.x() < 84) {
+            int number = (int) (click.x() - 4) / 16 + 1;
+            if (click.button() == 1) {
+                CtrlMenu.save(CtrlMenu.slot(number));
+                status = "CFG " + number + " saved";
+            } else {
+                status = CtrlMenu.load(CtrlMenu.slot(number)) ? "CFG " + number + " loaded" : "CFG " + number + " is empty";
+            }
+            return true;
+        }
         if (overKeys(click.x(), click.y())) {
             moving = true;
             return true;

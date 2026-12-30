@@ -38,7 +38,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class CtrlMenu implements ClientModInitializer {
-    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 15, 0, 90, 5).set("Cooldown", 1, 0.1f, 1, 0.1f).set("Crits", 1, 0, 1, 1);
+    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 15, 0, 90, 5).set("Cooldown", 1, 0.1f, 1, 0.1f).set("Crits", 1, 0, 1, 1).set("Follow", 1, 0, 1, 1).set("FollowR", 8, 4, 16, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
     static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
     static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1).set("Crystal", 6, 0, 12, 1);
@@ -87,7 +87,7 @@ public class CtrlMenu implements ClientModInitializer {
     public void onInitializeClient() {
         Overlay.keys.on = true;
         Overlay.notify.on = true;
-        load();
+        load(file());
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             ClientPlayerEntity p = client.player;
@@ -271,6 +271,7 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void killAura(MinecraftClient client, ClientPlayerEntity player) {
+        if (aura.get("Follow") > 0 && !hole.on) follow(client, player);
         PlayerEntity target = nearest(client, player, aura.get("Range"), 360);
         if (target == null) return;
         engaged = true;
@@ -291,6 +292,17 @@ public class CtrlMenu implements ClientModInitializer {
         }
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
+    }
+
+    private void follow(MinecraftClient client, ClientPlayerEntity player) {
+        PlayerEntity target = nearest(client, player, aura.get("FollowR"), 360);
+        if (target == null) return;
+        double x = target.getX() - player.getX();
+        double z = target.getZ() - player.getZ();
+        double length = Math.sqrt(x * x + z * z);
+        if (length < 2.3) return;
+        player.setVelocity(x / length * 0.28, player.getVelocity().y, z / length * 0.28);
+        if (player.horizontalCollision && player.isOnGround()) player.jump();
     }
 
     private void totem(MinecraftClient client, ClientPlayerEntity player) {
@@ -528,26 +540,35 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     static void save() {
+        save(file());
+    }
+
+    static Path slot(int number) {
+        return FabricLoader.getInstance().getConfigDir().resolve("shadowclient-cfg" + number + ".properties");
+    }
+
+    static void save(Path path) {
         Properties p = new Properties();
         for (Module m : Module.ALL) {
             p.setProperty(m.name + ".on", String.valueOf(m.on));
             p.setProperty(m.name + ".key", String.valueOf(m.key));
             for (Module.Setting s : m.settings) p.setProperty(m.name + "." + s.name, String.valueOf(s.value));
         }
-        try (Writer out = Files.newBufferedWriter(file())) {
+        try (Writer out = Files.newBufferedWriter(path)) {
             p.store(out, "Shadow Client");
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    private static void load() {
-        if (!Files.exists(file())) return;
+    static boolean load(Path path) {
+        if (!Files.exists(path)) return false;
         Properties p = new Properties();
-        try (Reader in = Files.newBufferedReader(file())) {
+        try (Reader in = Files.newBufferedReader(path)) {
             p.load(in);
             for (Module m : Module.ALL) {
-                m.on = Boolean.parseBoolean(p.getProperty(m.name + ".on", String.valueOf(m.on)));
+                boolean on = Boolean.parseBoolean(p.getProperty(m.name + ".on", String.valueOf(m.on)));
+                if (on != m.on) toggle(m);
                 m.key = Integer.parseInt(p.getProperty(m.name + ".key", "-1"));
                 for (Module.Setting s : m.settings) {
                     s.value = Float.parseFloat(p.getProperty(m.name + "." + s.name, String.valueOf(s.value)));
@@ -555,6 +576,8 @@ public class CtrlMenu implements ClientModInitializer {
             }
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
+        return true;
     }
 }

@@ -33,7 +33,7 @@ public class Overlay {
         context.drawTextWithShadow(client.textRenderer, "Hot Keys", 4, 3, 0xFFC4B5FD);
         int y = 15;
         for (Module m : Module.ALL) {
-            if (!m.on || m == keys || m == notify) continue;
+            if (!m.on || m.key < 0 || m == keys || m == notify) continue;
             String key = m.key < 0 ? "-" : net.minecraft.client.util.InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
             context.fill(0, y, WIDTH, y + 11, 0xC00C0E14);
             context.drawTextWithShadow(client.textRenderer, m.name, 4, y + 2, 0xFFFFFFFF);
