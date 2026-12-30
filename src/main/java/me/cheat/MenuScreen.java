@@ -10,8 +10,11 @@ import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
     private static final String[] CATEGORIES = {"Combat", "Movement", "Render", "Player", "Utility"};
-    private static final int W = 88, GAP = 4, ROW = 16, TOP = 28;
+    private static final int W = 90, GAP = 4, ROW = 16, TOP = 14;
     private Module binding;
+    private Module.Setting dragging, typing;
+    private int dragX, scroll;
+    private String typed = "", search = "";
 
     public MenuScreen() {
         super(Text.literal("Shadow Client"));
@@ -21,79 +24,157 @@ public class MenuScreen extends Screen {
         return width / 2 - (CATEGORIES.length * (W + GAP) - GAP) / 2 + column * (W + GAP);
     }
 
+    private static String number(float v) {
+        return v == (int) v ? String.valueOf((int) v) : String.valueOf(v);
+    }
+
+    private boolean shown(Module m, String category) {
+        return m.category.equals(category) && m.name.toLowerCase().contains(search);
+    }
+
+    private static void box(DrawContext context, int x1, int y1, int x2, int y2, int color) {
+        context.fill(x1 + 1, y1, x2 - 1, y1 + 1, color);
+        context.fill(x1, y1 + 1, x2, y2 - 1, color);
+        context.fill(x1 + 1, y2 - 1, x2 - 1, y2, color);
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.fill(0, 0, width, height, 0x90000000);
-        context.drawCenteredTextWithShadow(textRenderer, "Shadow Client", width / 2, 8, 0xFFC4B5FD);
+        context.fill(0, 0, width, height, 0x80000000);
+        if (dragging != null) {
+            float part = Math.max(0, Math.min(1, (mouseX - dragX) / (float) (W - 12)));
+            float raw = part * (dragging.max - dragging.min);
+            dragging.value = dragging.min + Math.round(raw / dragging.step) * dragging.step;
+        }
         for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
-            context.fillGradient(x, TOP, x + W, TOP + 18, 0xFF8B5CF6, 0xFF4C1D95);
-            context.drawCenteredTextWithShadow(textRenderer, CATEGORIES[c], x + W / 2, TOP + 5, 0xFFFFFFFF);
-            int y = TOP + 18;
+            box(context, x, TOP, x + W, height - 30, 0xE80C0E14);
+            context.drawTextWithShadow(textRenderer, CATEGORIES[c], x + 6, TOP + 6, 0xFFFFFFFF);
+            context.enableScissor(x, TOP + 18, x + W, height - 32);
+            int y = TOP + 20 - scroll;
             for (Module m : Module.ALL) {
-                if (!m.category.equals(CATEGORIES[c])) continue;
+                if (!shown(m, CATEGORIES[c])) continue;
                 boolean hover = mouseX >= x && mouseX < x + W && mouseY >= y && mouseY < y + ROW;
-                context.fill(x, y, x + W, y + ROW, m.on ? 0xF03B2D6B : hover ? 0xF0252935 : 0xF012141B);
-                if (m.on) context.fill(x, y, x + 2, y + ROW, 0xFFC4B5FD);
-                String label = binding == m ? "Press key..." : m.name;
-                context.drawTextWithShadow(textRenderer, label, x + 5, y + 4, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
-                if (m.key >= 0 && hover) {
-                    String key = InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
-                    context.drawTextWithShadow(textRenderer, "[" + key + "]", x + 2, height - 26, 0xFFC4B5FD);
-                }
+                box(context, x + 3, y, x + W - 3, y + ROW - 2, m.on ? 0xFF4A78C8 : hover ? 0xFF272B36 : 0xFF161922);
+                context.drawTextWithShadow(textRenderer, m.name, x + 7, y + 3, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
+                context.drawTextWithShadow(textRenderer, m.expanded ? "-" : "+", x + W - 11, y + 3, 0xFFCBD5E1);
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
-                    context.fill(x, y, x + W, y + ROW, 0xF01C1F2A);
-                    String value = s.value == (int) s.value ? String.valueOf((int) s.value) : String.valueOf(s.value);
-                    context.drawTextWithShadow(textRenderer, s.name + ": " + value, x + 9, y + 4, 0xFFD1D5DB);
+                    String value = typing == s ? typed + "_" : number(s.value);
+                    context.drawTextWithShadow(textRenderer, s.name + ": " + value, x + 6, y + 1, typing == s ? 0xFF93C5FD : 0xFFD1D5DB);
+                    int end = x + 6 + (int) ((W - 12) * (s.value - s.min) / (s.max - s.min));
+                    context.fill(x + 6, y + 11, x + W - 6, y + 13, 0xFF303441);
+                    context.fill(x + 6, y + 11, end, y + 13, 0xFF4A78C8);
+                    context.fill(end - 1, y + 10, end + 2, y + 14, 0xFFFFFFFF);
                     y += ROW;
                 }
+                String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
+                context.drawTextWithShadow(textRenderer, binding == m ? "Press a key..." : "Bind: " + key, x + 6, y + 3, 0xFF93C5FD);
+                y += ROW;
             }
+            context.disableScissor();
         }
-        context.drawCenteredTextWithShadow(textRenderer, "LMB: on/off  RMB: settings  Wheel click: bind", width / 2, height - 14, 0xFF9CA3AF);
+        box(context, width / 2 - 70, height - 26, width / 2 + 70, height - 12, 0xF0161922);
+        context.drawCenteredTextWithShadow(textRenderer, search.isEmpty() ? "Type to search..." : search, width / 2, height - 23, 0xFF9CA3AF);
+        context.drawCenteredTextWithShadow(textRenderer, "LMB on/off  RMB settings  RMB on value: type", width / 2, height - 10, 0xFF6B7280);
     }
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        applyTyped();
+        if (click.y() < TOP + 18 || click.y() >= height - 32) return true;
         for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
             if (click.x() < x || click.x() >= x + W) continue;
-            int y = TOP + 18;
+            int y = TOP + 20 - scroll;
             for (Module m : Module.ALL) {
-                if (!m.category.equals(CATEGORIES[c])) continue;
+                if (!shown(m, CATEGORIES[c])) continue;
                 if (click.y() >= y && click.y() < y + ROW) {
-                    if (click.button() == 0) CtrlMenu.toggle(m);
-                    else if (click.button() == 1) m.expanded = !m.expanded;
-                    else binding = m;
+                    if (click.button() == 2) binding = m;
+                    else if (click.button() == 1 || click.x() >= x + W - 15) m.expanded = !m.expanded;
+                    else CtrlMenu.toggle(m);
                     return true;
                 }
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
                     if (click.y() >= y && click.y() < y + ROW) {
-                        s.change(click.button() == 1 ? -1 : 1);
+                        if (click.button() == 1) {
+                            typing = s;
+                            typed = "";
+                        } else {
+                            dragging = s;
+                            dragX = x + 6;
+                        }
                         return true;
                     }
                     y += ROW;
                 }
+                if (click.y() >= y && click.y() < y + ROW) {
+                    binding = m;
+                    return true;
+                }
+                y += ROW;
             }
         }
-        return super.mouseClicked(click, doubled);
-    }
-
-    @Override
-    public boolean keyPressed(KeyInput input) {
-        if (binding == null) return super.keyPressed(input);
-        int key = input.key();
-        binding.key = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE ? -1 : key;
-        binding.keyWasDown = true;
-        binding = null;
         return true;
     }
 
     @Override
+    public boolean mouseReleased(Click click) {
+        dragging = null;
+        return super.mouseReleased(click);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        scroll = Math.max(0, scroll - (int) (vertical * ROW));
+        return true;
+    }
+
+    private void applyTyped() {
+        if (typing != null && !typed.isEmpty()) {
+            try {
+                typing.value = Math.max(typing.min, Math.min(typing.max, Float.parseFloat(typed)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        typing = null;
+    }
+
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        int key = input.key();
+        if (binding != null) {
+            binding.key = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE ? -1 : key;
+            binding.keyWasDown = true;
+            binding = null;
+            return true;
+        }
+        if (typing != null) {
+            if (key >= GLFW.GLFW_KEY_0 && key <= GLFW.GLFW_KEY_9) typed += key - GLFW.GLFW_KEY_0;
+            else if (key >= GLFW.GLFW_KEY_KP_0 && key <= GLFW.GLFW_KEY_KP_9) typed += key - GLFW.GLFW_KEY_KP_0;
+            else if (key == GLFW.GLFW_KEY_PERIOD || key == GLFW.GLFW_KEY_KP_DECIMAL) typed += ".";
+            else if (key == GLFW.GLFW_KEY_BACKSPACE && !typed.isEmpty()) typed = typed.substring(0, typed.length() - 1);
+            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE) applyTyped();
+            return true;
+        }
+        if (key >= GLFW.GLFW_KEY_A && key <= GLFW.GLFW_KEY_Z) {
+            search += (char) ('a' + key - GLFW.GLFW_KEY_A);
+            scroll = 0;
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_BACKSPACE && !search.isEmpty()) {
+            search = search.substring(0, search.length() - 1);
+            return true;
+        }
+        return super.keyPressed(input);
+    }
+
+    @Override
     public void removed() {
+        applyTyped();
         CtrlMenu.save();
     }
 

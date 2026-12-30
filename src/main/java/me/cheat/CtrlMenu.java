@@ -3,6 +3,7 @@ package me.cheat;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
@@ -10,6 +11,7 @@ import net.minecraft.client.gui.screen.DeathScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -18,6 +20,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -36,7 +39,7 @@ import java.util.Properties;
 public class CtrlMenu implements ClientModInitializer {
     static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 5, 90, 5).set("Crits", 1, 0, 1, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
-    static final Module crystal = new Module("Combat", "AutoCrystal").set("Range", 4.5f, 3, 4.5f, 0.5f).set("Delay", 4, 1, 20, 1).set("MinHP", 8, 0, 20, 1);
+    static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
     static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1);
     static final Module gapple = new Module("Combat", "AutoGapple").set("HP", 12, 1, 20, 1);
     static final Module fly = new Module("Movement", "Fly").set("Speed", 1, 1, 5, 1);
@@ -63,6 +66,13 @@ public class CtrlMenu implements ClientModInitializer {
     static final Module bowAim = new Module("Combat", "BowAim").set("Range", 30, 10, 50, 5);
     static final Module web = new Module("Combat", "AutoWeb").set("Range", 4, 2, 4.5f, 0.5f);
 
+    private static Entity lookTarget;
+    private static float lookSpeed;
+    private static long lastFrame;
+    private BlockPos obsidian;
+    private int obsidianSlot, crystalTicks;
+    private boolean placed;
+
     private boolean jumpWasDown;
     private boolean ctrlWasDown, engaged, eating;
     private int ticks;
@@ -72,8 +82,18 @@ public class CtrlMenu implements ClientModInitializer {
         hud.on = true;
         load();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        UseBlockCallback.EVENT.register((user, world, hand, hit) -> {
+            if (world.isClient() && crystal.on && hand == Hand.MAIN_HAND && user.getMainHandStack().isOf(Items.OBSIDIAN)) {
+                obsidian = hit.getBlockPos().offset(hit.getSide());
+                obsidianSlot = user.getInventory().getSelectedSlot();
+                crystalTicks = 0;
+                placed = false;
+            }
+            return ActionResult.PASS;
+        });
         HudRenderCallback.EVENT.register((context, counter) -> {
             MinecraftClient client = MinecraftClient.getInstance();
+            frame(client, counter.getTickProgress(false));
             if (!hud.on || client.player == null || client.currentScreen != null) return;
             context.drawTextWithShadow(client.textRenderer, "Shadow Client | " + client.getCurrentFps() + " FPS", 4, 4, 0xFFC4B5FD);
             context.drawTextWithShadow(client.textRenderer, "XYZ " + client.player.getBlockPos().toShortString(), 4, 15, 0xFFFFFFFF);
@@ -124,6 +144,7 @@ public class CtrlMenu implements ClientModInitializer {
         }
 
         engaged = false;
+        lookTarget = null;
         if (client.currentScreen == null && player.isUsingItem() && player.getActiveItem().isOf(Items.BOW)) {
             if (bowAim.on) {
                 PlayerEntity target = nearest(client, player, bowAim.get("Range"), 120);
@@ -215,14 +236,19 @@ public class CtrlMenu implements ClientModInitializer {
 
     private void aimBot(MinecraftClient client, ClientPlayerEntity player) {
         PlayerEntity target = nearest(client, player, aim.get("Range"), aim.get("FOV"));
-        if (target != null) face(player, target.getBoundingBox().getCenter(), aim.get("Speed"));
+        if (target != null) {
+            lookTarget = target;
+            lookSpeed = aim.get("Speed");
+        }
     }
 
     private void killAura(MinecraftClient client, ClientPlayerEntity player) {
         PlayerEntity target = nearest(client, player, aura.get("Range"), 360);
         if (target == null) return;
         engaged = true;
-        if (!face(player, target.getBoundingBox().getCenter(), aura.get("Turn"))) return;
+        lookTarget = target;
+        lookSpeed = aura.get("Turn");
+        if (!aligned(player, target.getBoundingBox().getCenter())) return;
 
         boolean canCrit = aura.get("Crits") > 0 && !player.getAbilities().flying
                 && !player.isTouchingWater() && !player.isClimbing();
@@ -274,43 +300,60 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void crystals(MinecraftClient client, ClientPlayerEntity player) {
-        if (ticks % (int) crystal.get("Delay") != 0 || health(player) < crystal.get("MinHP")) return;
-        PlayerEntity target = nearest(client, player, 8, 360);
-        if (target == null) return;
-        double range = crystal.get("Range");
-
-        for (EndCrystalEntity c : client.world.getEntitiesByClass(EndCrystalEntity.class,
-                player.getBoundingBox().expand(range), e -> true)) {
-            if (c.squaredDistanceTo(target) > 36 || player.squaredDistanceTo(c) > range * range) continue;
-            face(player, c.getBoundingBox().getCenter(), 180);
-            client.interactionManager.attackEntity(player, c);
-            player.swingHand(Hand.MAIN_HAND);
+        if (obsidian == null) return;
+        if (++crystalTicks > 30) {
+            finishCrystal(player);
             return;
         }
-
-        int slot = -1;
-        for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(Items.END_CRYSTAL)) slot = i;
-        if (slot < 0) return;
-
-        BlockPos best = null;
-        double closest = 25;
-        BlockPos center = target.getBlockPos();
-        for (BlockPos pos : BlockPos.iterate(center.add(-3, -2, -3), center.add(3, 0, 3))) {
-            if (!client.world.getBlockState(pos).isOf(Blocks.OBSIDIAN) && !client.world.getBlockState(pos).isOf(Blocks.BEDROCK)) continue;
-            if (!client.world.isAir(pos.up()) || !client.world.getOtherEntities(null, new Box(pos.up())).isEmpty()) continue;
-            if (player.getEyePos().distanceTo(Vec3d.ofCenter(pos)) > range) continue;
-            double d = target.squaredDistanceTo(Vec3d.ofCenter(pos.up()));
-            if (d < closest) {
-                closest = d;
-                best = pos.toImmutable();
+        if (crystalTicks % (int) crystal.get("Delay") != 0) return;
+        if (placed) {
+            for (EndCrystalEntity c : client.world.getEntitiesByClass(EndCrystalEntity.class, new Box(obsidian.up()), e -> true)) {
+                face(player, c.getBoundingBox().getCenter(), 180);
+                client.interactionManager.attackEntity(player, c);
+                player.swingHand(Hand.MAIN_HAND);
+                finishCrystal(player);
+                return;
             }
+            return;
         }
-        if (best == null) return;
-        player.getInventory().setSelectedSlot(slot);
-        Vec3d top = Vec3d.ofCenter(best).add(0, 0.5, 0);
-        face(player, top, 180);
-        client.interactionManager.interactBlock(player, Hand.MAIN_HAND, new BlockHitResult(top, Direction.UP, best, false));
-        player.swingHand(Hand.MAIN_HAND);
+        if (!client.world.getBlockState(obsidian).isOf(Blocks.OBSIDIAN) || health(player) < crystal.get("MinHP")) return;
+        for (int i = 0; i < 9; i++) {
+            if (!player.getInventory().getStack(i).isOf(Items.END_CRYSTAL)) continue;
+            player.getInventory().setSelectedSlot(i);
+            Vec3d top = Vec3d.ofCenter(obsidian).add(0, 0.5, 0);
+            face(player, top, 180);
+            client.interactionManager.interactBlock(player, Hand.MAIN_HAND, new BlockHitResult(top, Direction.UP, obsidian, false));
+            player.swingHand(Hand.MAIN_HAND);
+            placed = true;
+            return;
+        }
+        obsidian = null;
+    }
+
+    private void finishCrystal(ClientPlayerEntity player) {
+        player.getInventory().setSelectedSlot(obsidianSlot);
+        obsidian = null;
+    }
+
+    private static void frame(MinecraftClient client, float progress) {
+        long now = System.nanoTime();
+        float dt = Math.min(0.05f, (now - lastFrame) / 1.0e9f);
+        lastFrame = now;
+        ClientPlayerEntity player = client.player;
+        if (player == null || lookTarget == null || !lookTarget.isAlive() || client.currentScreen != null) return;
+        Vec3d to = lookTarget.getCameraPosVec(progress).add(0, -0.5, 0).subtract(player.getCameraPosVec(progress));
+        float yaw = (float) Math.toDegrees(Math.atan2(to.z, to.x)) - 90;
+        float pitch = (float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
+        float ease = 1 - (float) Math.exp(-12 * dt);
+        float max = lookSpeed * 20 * dt;
+        player.setYaw(player.getYaw() + MathHelper.clamp(MathHelper.wrapDegrees(yaw - player.getYaw()) * ease, -max, max));
+        player.setPitch(player.getPitch() + MathHelper.clamp((pitch - player.getPitch()) * ease, -max, max));
+    }
+
+    private static boolean aligned(ClientPlayerEntity player, Vec3d point) {
+        Vec3d to = point.subtract(player.getEyePos());
+        float yaw = (float) Math.toDegrees(Math.atan2(to.z, to.x)) - 90;
+        return Math.abs(MathHelper.wrapDegrees(yaw - player.getYaw())) < 15;
     }
 
     private void autoWeb(MinecraftClient client, ClientPlayerEntity player) {
