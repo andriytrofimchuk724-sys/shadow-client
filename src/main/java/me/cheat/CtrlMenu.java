@@ -20,6 +20,7 @@ import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
@@ -312,11 +313,17 @@ public class CtrlMenu implements ClientModInitializer {
         if (player.getAttackCooldownProgress(0) < 0.95f) return;
         if (player.isOnGround() || player.getVelocity().y >= 0 || player.fallDistance <= 0
                 || player.isTouchingWater() || player.isClimbing() || player.getAbilities().flying) return;
-        if (player.isSprinting()) {
+        // сервер не зараховує крит під час бігу: на мить повідомляємо, що біг зупинено
+        boolean running = player.isSprinting();
+        if (running) {
             player.setSprinting(false);
-            return;
+            player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
         }
         client.interactionManager.attackEntity(player, target);
+        if (running) {
+            player.setSprinting(true);
+            player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.START_SPRINTING));
+        }
         player.swingHand(Hand.MAIN_HAND);
     }
 
