@@ -47,11 +47,7 @@ public class MenuScreen extends Screen {
     }
 
     private static void box(DrawContext context, int x1, int y1, int x2, int y2, int color) {
-        context.fill(x1 + 3, y1, x2 - 3, y1 + 1, color);
-        context.fill(x1 + 1, y1 + 1, x2 - 1, y1 + 3, color);
-        context.fill(x1, y1 + 3, x2, y2 - 3, color);
-        context.fill(x1 + 1, y2 - 3, x2 - 1, y2 - 1, color);
-        context.fill(x1 + 3, y2 - 1, x2 - 3, y2, color);
+        Smooth.rect(context, x1, y1, x2, y2, y2 - y1 > 40 ? 8 : 4, color);
     }
 
     @Override
@@ -66,7 +62,7 @@ public class MenuScreen extends Screen {
             int x = panelX(c);
             int TOP = top();
             box(context, x, TOP, x + W, bottom(), 0xD811131A);
-            context.drawCenteredTextWithShadow(textRenderer, TITLES[c], x + W / 2, TOP + 6, 0xFFFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer, Smooth.text(TITLES[c]), x + W / 2, TOP + 6, 0xFFFFFFFF);
             context.fill(x + 5, TOP + 18, x + W - 5, TOP + 19, 0x40FFFFFF);
             context.enableScissor(x, TOP + 20, x + W, bottom() - 3);
             int y = TOP + 22 - scroll;
@@ -75,25 +71,25 @@ public class MenuScreen extends Screen {
                 boolean hover = mouseX >= x && mouseX < x + W && mouseY >= y && mouseY < y + ROW;
                 if (m.on || hover) box(context, x + 3, y, x + W - 3, y + ROW - 1, m.on ? 0xB04A78C8 : 0x40FFFFFF);
                 context.fill(x + 6, y + ROW - 1, x + W - 6, y + ROW, 0x18FFFFFF);
-                context.drawTextWithShadow(textRenderer, m.name, x + 7, y + 3, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
-                context.drawTextWithShadow(textRenderer, "...", x + W - 13, y + 1, 0xFFCBD5E1);
+                context.drawTextWithShadow(textRenderer, Smooth.text(m.name), x + 7, y + 3, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
+                context.drawTextWithShadow(textRenderer, Smooth.text("..."), x + W - 13, y + 1, 0xFFCBD5E1);
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
                     if (s.options != null) {
-                        context.drawTextWithShadow(textRenderer, s.name + ": " + s.options[(int) s.value], x + 6, y + 3, 0xFFD1D5DB);
-                        context.drawTextWithShadow(textRenderer, s.open ? "^" : "v", x + W - 11, y + 3, 0xFF93C5FD);
+                        context.drawTextWithShadow(textRenderer, Smooth.text(s.name + ": " + s.options[(int) s.value]), x + 6, y + 3, 0xFFD1D5DB);
+                        context.drawTextWithShadow(textRenderer, Smooth.text(s.open ? "^" : "v"), x + W - 11, y + 3, 0xFF93C5FD);
                         y += ROW;
                         if (!s.open) continue;
                         for (int i = 0; i < s.options.length; i++) {
                             box(context, x + 8, y, x + W - 4, y + ROW - 2, i == (int) s.value ? 0xFF4A78C8 : 0xFF232734);
-                            context.drawTextWithShadow(textRenderer, s.options[i], x + 12, y + 3, 0xFFFFFFFF);
+                            context.drawTextWithShadow(textRenderer, Smooth.text(s.options[i]), x + 12, y + 3, 0xFFFFFFFF);
                             y += ROW;
                         }
                         continue;
                     }
                     String value = typing == s ? typed + "_" : number(s.value);
-                    context.drawTextWithShadow(textRenderer, s.name + ": " + value, x + 6, y + 1, typing == s ? 0xFF93C5FD : 0xFFD1D5DB);
+                    context.drawTextWithShadow(textRenderer, Smooth.text(s.name + ": " + value), x + 6, y + 1, typing == s ? 0xFF93C5FD : 0xFFD1D5DB);
                     int end = x + 6 + (int) ((W - 12) * (s.value - s.min) / (s.max - s.min));
                     context.fill(x + 6, y + 11, x + W - 6, y + 13, 0xFF303441);
                     context.fill(x + 6, y + 11, end, y + 13, 0xFF4A78C8);
@@ -101,24 +97,24 @@ public class MenuScreen extends Screen {
                     y += ROW;
                 }
                 String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
-                context.drawTextWithShadow(textRenderer, binding == m ? "Press a key..." : "Bind: " + key, x + 6, y + 3, 0xFF93C5FD);
+                context.drawTextWithShadow(textRenderer, Smooth.text(binding == m ? "Press a key..." : "Bind: " + key), x + 6, y + 3, 0xFF93C5FD);
                 y += ROW;
             }
             context.disableScissor();
         }
         box(context, width / 2 - 55, bottom() + 6, width / 2 + 55, bottom() + 22, 0xD811131A);
-        context.drawCenteredTextWithShadow(textRenderer, search.isEmpty() ? "Search..." : search, width / 2, bottom() + 10, 0xFF9CA3AF);
+        context.drawCenteredTextWithShadow(textRenderer, Smooth.text(search.isEmpty() ? "Search..." : search), width / 2, bottom() + 10, 0xFF9CA3AF);
         if (moving) {
             Overlay.keys.settings.get(0).value = Math.max(0, Math.min(90, mouseX * 100f / width));
             Overlay.keys.settings.get(1).value = Math.max(0, Math.min(90, mouseY * 100f / height));
         }
         for (int i = 0; i < 5; i++) {
             box(context, 4 + i * 16, height - 26, 18 + i * 16, height - 12, java.nio.file.Files.exists(CtrlMenu.slot(i + 1)) ? 0xFF4A78C8 : 0xFF161922);
-            context.drawCenteredTextWithShadow(textRenderer, String.valueOf(i + 1), 11 + i * 16, height - 23, 0xFFFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer, Smooth.text(String.valueOf(i + 1)), 11 + i * 16, height - 23, 0xFFFFFFFF);
         }
-        context.drawTextWithShadow(textRenderer, status, 4, 3, 0xFF93C5FD);
+        context.drawTextWithShadow(textRenderer, Smooth.text(status), 4, 3, 0xFF93C5FD);
         Overlay.drawKeys(context);
-        context.drawCenteredTextWithShadow(textRenderer, "LMB on/off  ... settings  RMB on value: type", width / 2, height - 10, 0xFF6B7280);
+        context.drawCenteredTextWithShadow(textRenderer, Smooth.text("LMB on/off  ... settings  RMB on value: type"), width / 2, height - 10, 0xFF6B7280);
     }
 
     private boolean overKeys(double x, double y) {
