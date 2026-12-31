@@ -62,6 +62,18 @@ public class MenuScreen extends Screen {
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
+                    if (s.options != null) {
+                        context.drawTextWithShadow(textRenderer, s.name + ": " + s.options[(int) s.value], x + 6, y + 3, 0xFFD1D5DB);
+                        context.drawTextWithShadow(textRenderer, s.open ? "^" : "v", x + W - 11, y + 3, 0xFF93C5FD);
+                        y += ROW;
+                        if (!s.open) continue;
+                        for (int i = 0; i < s.options.length; i++) {
+                            box(context, x + 8, y, x + W - 4, y + ROW - 2, i == (int) s.value ? 0xFF4A78C8 : 0xFF232734);
+                            context.drawTextWithShadow(textRenderer, s.options[i], x + 12, y + 3, 0xFFFFFFFF);
+                            y += ROW;
+                        }
+                        continue;
+                    }
                     String value = typing == s ? typed + "_" : number(s.value);
                     context.drawTextWithShadow(textRenderer, s.name + ": " + value, x + 6, y + 1, typing == s ? 0xFF93C5FD : 0xFFD1D5DB);
                     int end = x + 6 + (int) ((W - 12) * (s.value - s.min) / (s.max - s.min));
@@ -134,6 +146,23 @@ public class MenuScreen extends Screen {
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
+                    if (s.options != null) {
+                        if (click.y() >= y && click.y() < y + ROW) {
+                            s.open = !s.open;
+                            return true;
+                        }
+                        y += ROW;
+                        if (!s.open) continue;
+                        for (int i = 0; i < s.options.length; i++) {
+                            if (click.y() >= y && click.y() < y + ROW) {
+                                s.value = i;
+                                s.open = false;
+                                return true;
+                            }
+                            y += ROW;
+                        }
+                        continue;
+                    }
                     if (click.y() >= y && click.y() < y + ROW) {
                         if (click.button() == 1) {
                             typing = s;

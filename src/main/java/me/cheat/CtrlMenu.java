@@ -12,6 +12,8 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -38,7 +40,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class CtrlMenu implements ClientModInitializer {
-    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 15, 0, 90, 5).set("Cooldown", 1, 0.1f, 1, 0.1f).set("Crits", 1, 0, 1, 1).set("Follow", 1, 0, 1, 1).set("FollowR", 8, 4, 16, 1);
+    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 0, 90, 5).set("Cooldown", 1, 0.1f, 1, 0.1f).set("Sort", 0, 0, 1, 1).set("Mobs", 0, 0, 1, 1).set("Sword", 1, 0, 1, 1).set("Jump", 0, 0, 1, 1).set("Chase", 0, 0, 1, 1).set("ChaseR", 8, 4, 16, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
     static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
     static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1).set("Crystal", 6, 0, 12, 1);
@@ -87,6 +89,12 @@ public class CtrlMenu implements ClientModInitializer {
     public void onInitializeClient() {
         Overlay.keys.on = true;
         Overlay.notify.on = true;
+        aura.choices("Sort", "Nearest", "Low HP");
+        for (String name : new String[]{"Mobs", "Sword", "Jump", "Chase"}) aura.choices(name, "OFF", "ON");
+        crystalAura.choices("SaveRes", "OFF", "ON");
+        web.choices("NoSelf", "OFF", "ON");
+        esp.choices("Effect", "OFF", "Flame", "Soul", "Heart", "Rod");
+        for (String name : new String[]{"Color", "Wall"}) esp.choices(name, "White", "Red", "Green", "Blue", "Purple", "Rainbow");
         load(file());
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
@@ -271,31 +279,51 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void killAura(MinecraftClient client, ClientPlayerEntity player) {
-        if (aura.get("Follow") > 0 && !hole.on) follow(client, player);
-        PlayerEntity target = nearest(client, player, aura.get("Range"), 360);
+        if (aura.get("Chase") > 0 && !hole.on) follow(client, player);
+        double reach = aura.get("Range") * aura.get("Range");
+        LivingEntity target = null;
+        double best = Double.MAX_VALUE;
+        for (LivingEntity e : client.world.getEntitiesByClass(LivingEntity.class,
+                player.getBoundingBox().expand(4), e -> e != player && e.isAlive())) {
+            boolean enemy = e instanceof PlayerEntity other ? !other.isCreative() && !other.isSpectator()
+                    : aura.get("Mobs") > 0 && e instanceof MobEntity;
+            double distance = e.getBoundingBox().squaredMagnitude(player.getEyePos());
+            if (!enemy || distance > reach || !player.canSee(e)) continue;
+            double score = aura.get("Sort") > 0 ? e.getHealth() : distance;
+            if (score < best) {
+                best = score;
+                target = e;
+            }
+        }
         if (target == null) return;
         engaged = true;
         if (aura.get("Turn") > 0) {
             lookTarget = target;
             lookSpeed = aura.get("Turn");
         }
+        if (aura.get("Sword") > 0) {
+            for (int i = 0; i < 9; i++) {
+                if (player.getInventory().getStack(i).isIn(ItemTags.SWORDS)) {
+                    player.getInventory().setSelectedSlot(i);
+                    break;
+                }
+            }
+        }
         if (player.getAttackCooldownProgress(0) < aura.get("Cooldown") - 0.01f) return;
-        boolean canCrit = aura.get("Crits") > 0 && !player.getAbilities().flying
-                && !player.isTouchingWater() && !player.isClimbing();
-        if (canCrit) {
+        if (aura.get("Jump") > 0 && !player.isTouchingWater() && !player.isClimbing()) {
             if (player.isOnGround()) {
                 player.jump();
                 return;
             }
             if (player.getVelocity().y >= 0) return;
-            player.setSprinting(false);
         }
+        if (!player.isOnGround() && player.getVelocity().y < 0) player.setSprinting(false);
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
     }
 
     private void follow(MinecraftClient client, ClientPlayerEntity player) {
-        PlayerEntity target = nearest(client, player, aura.get("FollowR"), 360);
+        PlayerEntity target = nearest(client, player, aura.get("ChaseR"), 360);
         if (target == null) return;
         double x = target.getX() - player.getX();
         double z = target.getZ() - player.getZ();

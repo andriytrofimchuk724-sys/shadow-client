@@ -10,6 +10,8 @@ public class Module {
         public final String name;
         public final float min, max, step;
         public float value;
+        public String[] options;
+        public boolean open;
 
         Setting(String name, float value, float min, float max, float step) {
             this.name = name;
@@ -38,6 +40,10 @@ public class Module {
     Module set(String name, float value, float min, float max, float step) {
         settings.add(new Setting(name, value, min, max, step));
         return this;
+    }
+
+    void choices(String setting, String... options) {
+        for (Setting s : settings) if (s.name.equals(setting)) s.options = options;
     }
 
     public float get(String name) {
