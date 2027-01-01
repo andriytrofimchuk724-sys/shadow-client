@@ -157,6 +157,8 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         applyTyped();
+        int row = rowHeight();
+        int setting = settingHeight();
         if (click.y() >= height - 26 && click.y() < height - 12 && click.x() >= 4 && click.x() < 84) {
             int number = (int) (click.x() - 4) / 16 + 1;
             if (click.button() == 1) {
