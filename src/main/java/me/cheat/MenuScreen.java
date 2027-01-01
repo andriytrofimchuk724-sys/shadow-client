@@ -10,7 +10,7 @@ import org.lwjgl.glfw.GLFW;
 
 public class MenuScreen extends Screen {
     private static final String[] CATEGORIES = {"Combat", "Movement", "Render", "Player", "Utility"};
-    private static final int W = 90, GAP = 5, ROW = 16, SET = 20;
+    private static final int W = 250, GAP = 12, ROW = 34, SET = 38;
     private String help = "";
     private static final String[] TITLES = {"Combat", "Movement", "Visuals", "Player", "Miscellaneous"};
     private Module binding;
@@ -32,7 +32,7 @@ public class MenuScreen extends Screen {
     }
 
     private int panelHeight() {
-        return Math.min(height - 62, 240);
+        return Math.max(260, height - 62);
     }
 
     private int bottom() {
@@ -68,36 +68,36 @@ public class MenuScreen extends Screen {
             int x = panelX(c);
             int TOP = top();
             box(context, x, TOP, x + W, bottom(), 0xD811131A);
-            context.drawCenteredTextWithShadow(textRenderer, Smooth.text(TITLES[c]), x + W / 2, TOP + 6, 0xFFFFFFFF);
-            context.fill(x + 5, TOP + 18, x + W - 5, TOP + 19, 0x40FFFFFF);
-            context.enableScissor(x, TOP + 20, x + W, bottom() - 3);
-            int y = TOP + 22 - scroll;
+            context.drawCenteredTextWithShadow(textRenderer, Smooth.text(TITLES[c]), x + W / 2, TOP + 12, 0xFFF4F6FC);
+            context.fill(x + 14, TOP + 38, x + W - 14, TOP + 40, 0x665D6474);
+            context.enableScissor(x + 2, TOP + 44, x + W - 2, bottom() - 4);
+            int y = TOP + 48 - scroll;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 boolean hover = mouseX >= x && mouseX < x + W && mouseY >= y && mouseY < y + ROW;
-                if (m.on || hover) box(context, x + 3, y, x + W - 3, y + ROW - 1, m.on ? 0xB04A78C8 : 0x40FFFFFF);
-                context.fill(x + 6, y + ROW - 1, x + W - 6, y + ROW, 0x18FFFFFF);
-                context.drawTextWithShadow(textRenderer, Smooth.text(m.name), x + 7, y + 3, m.on ? 0xFFFFFFFF : 0xFF9CA3AF);
-                context.drawTextWithShadow(textRenderer, Smooth.text("..."), x + W - 13, y + 1, 0xFFCBD5E1);
+                if (m.on || hover) box(context, x + 7, y, x + W - 7, y + ROW - 2, m.on ? 0xD04A78C8 : 0x503E485A);
+                context.fill(x + 16, y + ROW - 2, x + W - 16, y + ROW - 1, 0x24FFFFFF);
+                context.drawTextWithShadow(textRenderer, Smooth.text(m.name), x + 18, y + 11, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
+                context.drawTextWithShadow(textRenderer, Smooth.text("..."), x + W - 29, y + 9, 0xFFD5DCE8);
                 y += ROW;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
                     boolean over = mouseX >= x && mouseX < x + W && mouseY >= y && mouseY < y + SET;
                     if (over) help = Labels.help(s.name);
-                    box(context, x + 3, y, x + W - 3, y + SET - 1, over ? 0xF0303648 : 0xF0222735);
+                    box(context, x + 9, y, x + W - 9, y + SET - 2, over ? 0xF03A4964 : 0xE5262D3B);
                     String value = s.options != null ? s.options[(int) s.value] : typing == s ? typed + "_" : number(s.value);
-                    write(context, Labels.name(s.name), x + 7, y + 3, 0xFFB6BCC8);
-                    int right = x + W - 7 - textRenderer.getWidth(Smooth.text(value));
-                    if (s.options != null && textRenderer.getWidth(Smooth.text(Labels.name(s.name) + value)) > W - 18) {
-                        write(context, value, x + 7, y + 11, 0xFF7DB4FF);
+                    write(context, Labels.name(s.name), x + 18, y + 8, 0xFFB6BCC8);
+                    int right = x + W - 18 - textRenderer.getWidth(Smooth.text(value));
+                    if (s.options != null && textRenderer.getWidth(Smooth.text(Labels.name(s.name) + value)) > W - 36) {
+                        write(context, value, x + 18, y + 22, 0xFF8DBBFF);
                     } else {
-                        write(context, value, right, y + 3, 0xFF7DB4FF);
+                        write(context, value, right, y + 8, 0xFF8DBBFF);
                     }
                     if (s.options == null) {
                         int end = x + 7 + (int) ((W - 14) * (s.value - s.min) / (s.max - s.min));
-                        context.fill(x + 7, y + 14, x + W - 7, y + 16, 0xFF454C5E);
-                        context.fill(x + 7, y + 14, end, y + 16, 0xFF5B93F0);
-                        box(context, end - 2, y + 13, end + 2, y + 17, 0xFFFFFFFF);
+                        context.fill(x + 18, y + 29, x + W - 18, y + 31, 0xFF454C5E);
+                        context.fill(x + 18, y + 29, end, y + 31, 0xFF5B93F0);
+                        box(context, end - 3, y + 27, end + 3, y + 33, 0xFFFFFFFF);
                     }
                     y += SET;
                     if (s.options == null || !s.open) continue;
@@ -108,14 +108,14 @@ public class MenuScreen extends Screen {
                     }
                 }
                 String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
-                box(context, x + 3, y, x + W - 3, y + ROW - 1, 0xF02C3550);
-                write(context, binding == m ? "Press a key..." : "Bind: " + key, x + 7, y + 3, 0xFFFFFFFF);
+                box(context, x + 9, y, x + W - 9, y + ROW - 2, 0xF02C3550);
+                write(context, binding == m ? "Press a key..." : "Bind: " + key, x + 18, y + 11, 0xFFFFFFFF);
                 y += ROW + 4;
             }
             context.disableScissor();
         }
-        box(context, width / 2 - 55, bottom() + 6, width / 2 + 55, bottom() + 22, 0xD811131A);
-        context.drawCenteredTextWithShadow(textRenderer, Smooth.text(search.isEmpty() ? "Search..." : search), width / 2, bottom() + 10, 0xFF9CA3AF);
+        box(context, width / 2 - 90, bottom() + 5, width / 2 + 90, bottom() + 25, 0xD811131A);
+        context.drawCenteredTextWithShadow(textRenderer, Smooth.text(search.isEmpty() ? "Search..." : search), width / 2, bottom() + 11, 0xFFB8C4D8);
         if (moving) {
             Overlay.keys.settings.get(0).value = Math.max(0, Math.min(90, mouseX * 100f / width));
             Overlay.keys.settings.get(1).value = Math.max(0, Math.min(90, mouseY * 100f / height));
@@ -126,7 +126,7 @@ public class MenuScreen extends Screen {
         }
         context.drawTextWithShadow(textRenderer, Smooth.text(status), 4, 3, 0xFF93C5FD);
         Overlay.drawKeys(context);
-        context.drawCenteredTextWithShadow(textRenderer, Smooth.text(help.isEmpty() ? "LMB: toggle   ...: settings   RMB on value: type a number" : help), width / 2, height - 10, 0xFFE5E7EB);
+        context.drawCenteredTextWithShadow(textRenderer, Smooth.text(help.isEmpty() ? "LMB: toggle module    ...: settings    MMB: bind key    Scroll: list" : help), width / 2, height - 8, 0xFFE5E7EB);
     }
 
     private boolean overKeys(double x, double y) {
@@ -152,11 +152,11 @@ public class MenuScreen extends Screen {
             moving = true;
             return true;
         }
-        if (click.y() < top() + 20 || click.y() >= bottom() - 3) return true;
+        if (click.y() < top() + 44 || click.y() >= bottom() - 3) return true;
         for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
             if (click.x() < x || click.x() >= x + W) continue;
-            int y = top() + 22 - scroll;
+            int y = top() + 48 - scroll;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 if (click.y() >= y && click.y() < y + ROW) {

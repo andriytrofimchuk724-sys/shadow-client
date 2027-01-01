@@ -41,7 +41,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class CtrlMenu implements ClientModInitializer {
-    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 0, 90, 5).set("Sort", 0, 0, 1, 1).set("Mobs", 0, 0, 1, 1).set("Sword", 1, 0, 1, 1);
+    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 0, 90, 5).set("Sort", 0, 0, 1, 1).set("Mobs", 0, 0, 1, 1).set("Sword", 1, 0, 1, 1).set("AutoJump", 1, 0, 1, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
     static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
     static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1).set("Crystal", 6, 0, 12, 1).set("Mode", 0, 0, 1, 1);
@@ -91,7 +91,7 @@ public class CtrlMenu implements ClientModInitializer {
         Overlay.keys.on = true;
         Overlay.notify.on = true;
         aura.choices("Sort", "Nearest", "Low HP");
-        for (String name : new String[]{"Mobs", "Sword"}) aura.choices(name, "OFF", "ON");
+        for (String name : new String[]{"Mobs", "Sword", "AutoJump"}) aura.choices(name, "OFF", "ON");
         crystalAura.choices("SaveRes", "OFF", "ON");
         web.choices("NoSelf", "OFF", "ON");
         esp.choices("Effect", "OFF", "Flame", "Soul", "Heart", "Rod");
@@ -311,19 +311,17 @@ public class CtrlMenu implements ClientModInitializer {
             }
         }
         if (player.getAttackCooldownProgress(0) < 0.95f) return;
-        if (player.isOnGround() || player.getVelocity().y >= 0 || player.fallDistance <= 0
-                || player.isTouchingWater() || player.isClimbing() || player.getAbilities().flying) return;
-        // сервер не зараховує крит під час бігу: на мить повідомляємо, що біг зупинено
-        boolean running = player.isSprinting();
-        if (running) {
-            player.setSprinting(false);
-            player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
+        if (player.isTouchingWater() || player.isClimbing() || player.getAbilities().flying) return;
+
+        // AutoJump starts an ordinary jump when a target is nearby.
+        // The attack is still sent only during the normal descending critical-hit window.
+        if (aura.get("AutoJump") > 0 && player.isOnGround()) {
+            player.jump();
+            return;
         }
+        if (player.isOnGround() || player.getVelocity().y >= 0 || player.fallDistance <= 0) return;
+
         client.interactionManager.attackEntity(player, target);
-        if (running) {
-            player.setSprinting(true);
-            player.networkHandler.sendPacket(new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.START_SPRINTING));
-        }
         player.swingHand(Hand.MAIN_HAND);
     }
 
