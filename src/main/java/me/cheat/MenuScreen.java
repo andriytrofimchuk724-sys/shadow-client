@@ -74,7 +74,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+        context.fill(0, 0, width, height, 0x99000000); // Avoid duplicate vanilla blur pass
         help = "";
         if (dragging != null) {
             float part = Math.max(0, Math.min(1, (mouseX - dragX) / (float) (panelWidth() - 14)));
