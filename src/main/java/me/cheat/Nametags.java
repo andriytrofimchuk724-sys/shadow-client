@@ -45,7 +45,7 @@ final class Nametags {
         if (consumers == null) return;
 
         var camera = client.gameRenderer.getCamera();
-        Vec3d cameraPos = camera.getPos();
+        Vec3d cameraPos = camera.getCameraPos();
         MatrixStack matrices = context.matrices();
         float range = module.get("Range");
         double maxDistanceSq = range * range;
@@ -53,7 +53,7 @@ final class Nametags {
         for (PlayerEntity target : client.world.getPlayers()) {
             if (target == client.player || target.isRemoved() || !target.isAlive()) continue;
 
-            Vec3d targetPos = target.getPos();
+            Vec3d targetPos = target.getEntityPos();
             double distanceSq = cameraPos.squaredDistanceTo(targetPos);
             if (distanceSq > maxDistanceSq) continue;
 
