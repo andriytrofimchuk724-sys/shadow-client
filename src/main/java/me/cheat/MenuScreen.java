@@ -35,7 +35,7 @@ public class MenuScreen extends Screen {
     private int rowHeight() { return Math.max(20, (int) (height * 0.064f)); }
     // Settings stay compact; option popups use their own shorter rows.
     private int settingHeight() { return Math.max(22, (int) (height * 0.064f)); }
-    private int optionHeight() { return Math.max(8, Math.min(10, (int) (height * 0.027f))); }
+    private int optionHeight() { return Math.max(9, Math.min(11, (int) (height * 0.030f))); }
 
     private boolean isBinaryChoice(Module.Setting setting) {
         if (setting.options == null || setting.options.length != 2) return false;
@@ -48,18 +48,6 @@ public class MenuScreen extends Screen {
 
     private int bottom() {
         return top() + panelHeight();
-    }
-
-    // Dropdowns float directly below their setting row instead of consuming list height.
-    // Near the panel bottom they flip above the setting so the whole menu remains visible.
-    private int dropdownY(int settingY, int popupHeight) {
-        int below = settingY + settingHeight() + 2;
-        if (below + popupHeight <= bottom() - 4) return below;
-        return Math.max(top() + 34, settingY - popupHeight - 2);
-    }
-
-    private int dropdownWidth() {
-        return Math.min(panelWidth() - 16, 56);
     }
 
     private static String number(float v) {
@@ -151,8 +139,6 @@ public class MenuScreen extends Screen {
             int row = rowHeight();
             int setting = settingHeight();
             int y = TOP + 38 - scroll;
-            Module.Setting popupSetting = null;
-            int popupX = 0, popupY = 0, popupWidth = 0;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 boolean hover = mouseX >= x && mouseX < x + panelWidth() && mouseY >= y && mouseY < y + row;
@@ -195,40 +181,32 @@ public class MenuScreen extends Screen {
                         context.fill(trackLeft, y + setting - 6, Math.max(trackLeft, end), y + setting - 4, 0xFF5B93F0);
                         box(context, end - 2, y + setting - 8, end + 2, y + setting - 2, 0xFFFFFFFF);
                     }
-                    int settingY = y;
                     y += setting;
                     if (s.options != null && !binaryChoice && s.open) {
-                        // Keep only one popup visible and draw it after the normal rows,
-                        // so it floats over the list instead of pushing later controls down.
-                        popupSetting = s;
-                        popupWidth = dropdownWidth();
-                        popupX = x + panelWidth() - 8 - popupWidth;
-                        popupY = dropdownY(settingY, optionHeight() * s.options.length + 4);
+                        // Inline compact menu: reserve its own rows so it never covers the next setting.
+                        int popupWidth = Math.min(panelWidth() - 16, 56);
+                        int popupX = x + panelWidth() - 8 - popupWidth;
+                        y += 2;
+                        for (int i = 0; i < s.options.length; i++) {
+                            int optionY = y;
+                            boolean selected = i == (int) s.value;
+                            box(context, popupX, optionY, popupX + popupWidth,
+                                    optionY + optionHeight() - 1, selected ? 0xFF426FAE : 0xFF252D3B);
+                            if (selected) {
+                                context.fill(popupX + 3, optionY + 2, popupX + 4,
+                                        optionY + optionHeight() - 3, 0xFFBBD7FF);
+                            }
+                            write(context, fitText(s.options[i], popupWidth - 18),
+                                    popupX + 8, optionY + 1, selected ? 0xFFFFFFFF : 0xFFC4CCDA);
+                            y += optionHeight();
+                        }
+                        y += 2;
                     }
                 }
                 String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
                 box(context, x + 3, y, x + panelWidth() - 3, y + row - 2, 0xF02C3550);
                 write(context, binding == m ? "Press a key..." : "Bind: " + key, x + 5, y + 6, 0xFFFFFFFF);
                 y += row + 4;
-            }
-            if (popupSetting != null) {
-                int optionHeight = optionHeight();
-                int popupHeight = optionHeight * popupSetting.options.length + 4;
-                box(context, popupX, popupY, popupX + popupWidth, popupY + popupHeight, 0xF018202D);
-                for (int i = 0; i < popupSetting.options.length; i++) {
-                    int optionY = popupY + 2 + i * optionHeight;
-                    boolean selected = i == (int) popupSetting.value;
-                    box(context, popupX + 2, optionY, popupX + popupWidth - 2,
-                            optionY + optionHeight - 1,
-                            selected ? 0xFF426FAE : 0xFF252D3B);
-                    if (selected) {
-                        context.fill(popupX + 3, optionY + 2, popupX + 4,
-                                optionY + optionHeight - 3, 0xFFBBD7FF);
-                    }
-                    write(context, fitText(popupSetting.options[i], popupWidth - 18),
-                            popupX + 8, optionY + 1,
-                            selected ? 0xFFFFFFFF : 0xFFC4CCDA);
-                }
             }
             context.disableScissor();
         }
@@ -313,22 +291,22 @@ public class MenuScreen extends Screen {
                         }
                         return true;
                     }
-                    int settingY = y;
                     y += setting;
                     if (s.options == null || isBinaryChoice(s) || !s.open) continue;
                     int optionHeight = optionHeight();
-                    int popupY = dropdownY(settingY, optionHeight * s.options.length + 4);
+                    int popupWidth = Math.min(panelWidth() - 16, 56);
+                    int popupX = x + panelWidth() - 8 - popupWidth;
+                    y += 2;
                     for (int i = 0; i < s.options.length; i++) {
-                        int optionY = popupY + 2 + i * optionHeight;
-                        int popupWidth = dropdownWidth();
-                        int popupX = x + panelWidth() - 8 - popupWidth;
                         if (click.x() >= popupX && click.x() < popupX + popupWidth
-                                && click.y() >= optionY && click.y() < optionY + optionHeight - 1) {
+                                && click.y() >= y && click.y() < y + optionHeight - 1) {
                             s.value = i;
                             s.open = false;
                             return true;
                         }
+                        y += optionHeight;
                     }
+                    y += 2;
                 }
                 if (click.y() >= y && click.y() < y + row) {
                     binding = m;
