@@ -35,7 +35,7 @@ public class MenuScreen extends Screen {
     private int rowHeight() { return Math.max(20, (int) (height * 0.064f)); }
     // Settings stay compact; option popups use their own shorter rows.
     private int settingHeight() { return Math.max(22, (int) (height * 0.064f)); }
-    private int optionHeight() { return Math.max(14, Math.min(18, (int) (height * 0.048f))); }
+    private int optionHeight() { return Math.max(8, Math.min(10, (int) (height * 0.027f))); }
 
     private boolean isBinaryChoice(Module.Setting setting) {
         if (setting.options == null || setting.options.length != 2) return false;
@@ -48,6 +48,18 @@ public class MenuScreen extends Screen {
 
     private int bottom() {
         return top() + panelHeight();
+    }
+
+    // Dropdowns float directly below their setting row instead of consuming list height.
+    // Near the panel bottom they flip above the setting so the whole menu remains visible.
+    private int dropdownY(int settingY, int popupHeight) {
+        int below = settingY + settingHeight() + 2;
+        if (below + popupHeight <= bottom() - 4) return below;
+        return Math.max(top() + 34, settingY - popupHeight - 2);
+    }
+
+    private int dropdownWidth() {
+        return Math.min(panelWidth() - 16, 56);
     }
 
     private static String number(float v) {
@@ -94,29 +106,29 @@ public class MenuScreen extends Screen {
         return result.length() == 0 ? "" : result + suffix;
     }
 
-    // Draw a three-dot settings button without relying on glyphs missing from custom fonts.
+    // Tiny, clean ellipsis button. Dots are drawn geometrically so the custom font
+    // cannot turn a missing glyph into empty squares.
     private void drawMoreIcon(DrawContext context, int centerX, int centerY, boolean active) {
-        box(context, centerX - 8, centerY - 7, centerX + 8, centerY + 7,
-                active ? 0xAA345F9E : 0x663B465A);
-        int dot = active ? 0xFFEAF3FF : 0xFFBCC7D8;
-        // Each dot is drawn as a tiny rounded pixel-circle, not a font square.
-        for (int offset : new int[]{-4, 0, 4}) {
-            context.fill(centerX + offset, centerY - 1, centerX + offset + 2, centerY, dot);
-            context.fill(centerX + offset - 1, centerY, centerX + offset + 3, centerY + 1, dot);
-            context.fill(centerX + offset, centerY + 1, centerX + offset + 2, centerY + 2, dot);
+        Smooth.rect(context, centerX - 5, centerY - 5, centerX + 5, centerY + 5,
+                5.0f, active ? 0xCC345F9E : 0x553B465A);
+        int dot = active ? 0xFFF3F7FF : 0xFFB7C3D5;
+        for (int offset : new int[]{-2, 0, 2}) {
+            Smooth.rect(context, centerX + offset, centerY, centerX + offset + 1,
+                    centerY + 1, 0.5f, dot);
         }
     }
 
     private void drawBinarySwitch(DrawContext context, Module.Setting setting, int x, int y, int rowHeight) {
         boolean enabled = (int) setting.value == 1;
         int right = x + panelWidth() - 7;
-        int left = right - 32;
-        int top = y + Math.max(3, (rowHeight - 15) / 2);
-        box(context, left, top, right, top + 15, enabled ? 0xFF315F9E : 0xFF343B49);
-        write(context, enabled ? "ON" : "OFF", left + 4, top + 3,
+        int left = right - 27;
+        int switchTop = y + Math.max(3, (rowHeight - 12) / 2);
+        box(context, left, switchTop, right, switchTop + 12,
+                enabled ? 0xFF315F9E : 0xFF343B49);
+        write(context, enabled ? "ON" : "OFF", left + 3, switchTop + 2,
                 enabled ? 0xFFEAF4FF : 0xFFB8C0CE);
-        int knobX = enabled ? right - 6 : left + 3;
-        box(context, knobX, top + 5, knobX + 3, top + 10, 0xFFFFFFFF);
+        int knobX = enabled ? right - 5 : left + 2;
+        box(context, knobX, switchTop + 4, knobX + 3, switchTop + 8, 0xFFFFFFFF);
     }
 
     @Override
@@ -139,13 +151,15 @@ public class MenuScreen extends Screen {
             int row = rowHeight();
             int setting = settingHeight();
             int y = TOP + 38 - scroll;
+            Module.Setting popupSetting = null;
+            int popupX = 0, popupY = 0, popupWidth = 0;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 boolean hover = mouseX >= x && mouseX < x + panelWidth() && mouseY >= y && mouseY < y + row;
                 if (m.on || hover) box(context, x + 2, y, x + panelWidth() - 2, y + row - 2, m.on ? 0xD04A78C8 : 0x503E485A);
                 context.fill(x + 5, y + row - 2, x + panelWidth() - 5, y + row - 1, 0x24FFFFFF);
                 context.drawTextWithShadow(textRenderer, Smooth.text(fitText(m.name, panelWidth() - 34)), x + 6, y + 6, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
-                drawMoreIcon(context, x + panelWidth() - 12, y + row / 2 - 1, m.expanded || hover);
+                drawMoreIcon(context, x + panelWidth() - 10, y + row / 2 - 1, m.expanded || hover);
                 y += row;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
@@ -181,21 +195,40 @@ public class MenuScreen extends Screen {
                         context.fill(trackLeft, y + setting - 6, Math.max(trackLeft, end), y + setting - 4, 0xFF5B93F0);
                         box(context, end - 2, y + setting - 8, end + 2, y + setting - 2, 0xFFFFFFFF);
                     }
+                    int settingY = y;
                     y += setting;
-                    if (s.options == null || binaryChoice || !s.open) continue;
-                    int optionHeight = optionHeight();
-                    for (int i = 0; i < s.options.length; i++) {
-                        box(context, x + 8, y, x + panelWidth() - 8, y + optionHeight - 1,
-                                i == (int) s.value ? 0xFF426FAE : 0xFF252D3B);
-                        write(context, fitText(s.options[i], panelWidth() - 28), x + 13, y + 2,
-                                i == (int) s.value ? 0xFFFFFFFF : 0xFFC4CCDA);
-                        y += optionHeight;
+                    if (s.options != null && !binaryChoice && s.open) {
+                        // Keep only one popup visible and draw it after the normal rows,
+                        // so it floats over the list instead of pushing later controls down.
+                        popupSetting = s;
+                        popupWidth = dropdownWidth();
+                        popupX = x + panelWidth() - 8 - popupWidth;
+                        popupY = dropdownY(settingY, optionHeight() * s.options.length + 4);
                     }
                 }
                 String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
                 box(context, x + 3, y, x + panelWidth() - 3, y + row - 2, 0xF02C3550);
                 write(context, binding == m ? "Press a key..." : "Bind: " + key, x + 5, y + 6, 0xFFFFFFFF);
                 y += row + 4;
+            }
+            if (popupSetting != null) {
+                int optionHeight = optionHeight();
+                int popupHeight = optionHeight * popupSetting.options.length + 4;
+                box(context, popupX, popupY, popupX + popupWidth, popupY + popupHeight, 0xF018202D);
+                for (int i = 0; i < popupSetting.options.length; i++) {
+                    int optionY = popupY + 2 + i * optionHeight;
+                    boolean selected = i == (int) popupSetting.value;
+                    box(context, popupX + 2, optionY, popupX + popupWidth - 2,
+                            optionY + optionHeight - 1,
+                            selected ? 0xFF426FAE : 0xFF252D3B);
+                    if (selected) {
+                        context.fill(popupX + 3, optionY + 2, popupX + 4,
+                                optionY + optionHeight - 3, 0xFFBBD7FF);
+                    }
+                    write(context, fitText(popupSetting.options[i], popupWidth - 18),
+                            popupX + 8, optionY + 1,
+                            selected ? 0xFFFFFFFF : 0xFFC4CCDA);
+                }
             }
             context.disableScissor();
         }
@@ -264,7 +297,13 @@ public class MenuScreen extends Screen {
                             s.value = (int) s.value == 0 ? 1 : 0;
                             s.open = false;
                         } else if (s.options != null) {
-                            s.open = !s.open;
+                            boolean shouldOpen = !s.open;
+                            for (Module module : Module.ALL) {
+                                for (Module.Setting otherSetting : module.settings) {
+                                    if (otherSetting != s) otherSetting.open = false;
+                                }
+                            }
+                            s.open = shouldOpen;
                         } else if (click.button() == 1) {
                             typing = s;
                             typed = "";
@@ -274,16 +313,21 @@ public class MenuScreen extends Screen {
                         }
                         return true;
                     }
+                    int settingY = y;
                     y += setting;
                     if (s.options == null || isBinaryChoice(s) || !s.open) continue;
                     int optionHeight = optionHeight();
+                    int popupY = dropdownY(settingY, optionHeight * s.options.length + 4);
                     for (int i = 0; i < s.options.length; i++) {
-                        if (click.y() >= y && click.y() < y + optionHeight) {
+                        int optionY = popupY + 2 + i * optionHeight;
+                        int popupWidth = dropdownWidth();
+                        int popupX = x + panelWidth() - 8 - popupWidth;
+                        if (click.x() >= popupX && click.x() < popupX + popupWidth
+                                && click.y() >= optionY && click.y() < optionY + optionHeight - 1) {
                             s.value = i;
                             s.open = false;
                             return true;
                         }
-                        y += optionHeight;
                     }
                 }
                 if (click.y() >= y && click.y() < y + row) {
