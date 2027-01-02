@@ -22,9 +22,9 @@ public class MenuScreen extends Screen {
         super(Text.literal("Shadow Client"));
     }
 
-    private int panelWidth() { return Math.max(58, (int) (width * 0.115f)); }
+    private int panelWidth() { return Math.max(68, (int) (width * 0.14f)); }
 
-    private int gap() { return Math.max(4, (int) (width * 0.010f)); }
+    private int gap() { return Math.max(5, (int) (width * 0.009f)); }
 
     private int panelX(int column) {
         int w = panelWidth();
@@ -32,11 +32,12 @@ public class MenuScreen extends Screen {
         return (width - total) / 2 + column * (w + gap());
     }
 
-    private int rowHeight() { return Math.max(18, (int) (height * 0.060f)); }
-    private int settingHeight() { return Math.max(16, (int) (height * 0.045f)); }
-    private int top() { return (int) (height * 0.235f); }
+    private int rowHeight() { return Math.max(20, (int) (height * 0.064f)); }
+    // Each setting is now a single clean row; sliders live inside this height.
+    private int settingHeight() { return Math.max(22, (int) (height * 0.064f)); }
+    private int top() { return (int) (height * 0.205f); }
 
-    private int panelHeight() { return (int) (height * 0.545f); }
+    private int panelHeight() { return (int) (height * 0.60f); }
 
     private int bottom() {
         return top() + panelHeight();
@@ -72,6 +73,20 @@ public class MenuScreen extends Screen {
         context.drawText(textRenderer, Smooth.text(value), x, y, color, false);
     }
 
+    private String fitText(String value, int maxWidth) {
+        if (textRenderer.getWidth(Smooth.text(value)) <= maxWidth) return value;
+        String suffix = "…";
+        int available = maxWidth - textRenderer.getWidth(Smooth.text(suffix));
+        if (available <= 0) return suffix;
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            String next = result.toString() + value.charAt(i);
+            if (textRenderer.getWidth(Smooth.text(next)) > available) break;
+            result.append(value.charAt(i));
+        }
+        return result.length() == 0 ? suffix : result + suffix;
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0x99000000); // Avoid duplicate vanilla blur pass
@@ -86,18 +101,19 @@ public class MenuScreen extends Screen {
             int TOP = top();
             box(context, x, TOP, x + panelWidth(), bottom(), 0xD90B0D12);
             context.drawCenteredTextWithShadow(textRenderer, Smooth.text(TITLES[c]), x + panelWidth() / 2, TOP + 12, 0xFFF4F6FC);
-            context.fill(x + 14, TOP + 25, x + panelWidth() - 14, TOP + 27, 0x665D6474);
-            context.enableScissor(Math.max(0, x + 2), TOP + 30, Math.min(width, x + panelWidth() - 2), bottom() - 4);
+            context.fill(x + 12, TOP + 27, x + panelWidth() - 12, TOP + 29, 0x884A78C8);
+            context.fill(x + 12, TOP + 30, x + panelWidth() - 12, TOP + 31, 0x334B5568);
+            context.enableScissor(Math.max(0, x + 2), TOP + 34, Math.min(width, x + panelWidth() - 2), bottom() - 4);
             int row = rowHeight();
             int setting = settingHeight();
-            int y = TOP + 35 - scroll;
+            int y = TOP + 38 - scroll;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 boolean hover = mouseX >= x && mouseX < x + panelWidth() && mouseY >= y && mouseY < y + row;
                 if (m.on || hover) box(context, x + 2, y, x + panelWidth() - 2, y + row - 2, m.on ? 0xD04A78C8 : 0x503E485A);
                 context.fill(x + 5, y + row - 2, x + panelWidth() - 5, y + row - 1, 0x24FFFFFF);
-                context.drawTextWithShadow(textRenderer, Smooth.text(m.name), x + 5, y + 6, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
-                context.drawTextWithShadow(textRenderer, Smooth.text("..."), x + panelWidth() - 15, y + 5, 0xFFD5DCE8);
+                context.drawTextWithShadow(textRenderer, Smooth.text(fitText(m.name, panelWidth() - 31)), x + 6, y + 6, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
+                context.drawTextWithShadow(textRenderer, Smooth.text("⋯"), x + panelWidth() - 15, y + 5, 0xFFD5DCE8);
                 y += row;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
@@ -105,18 +121,18 @@ public class MenuScreen extends Screen {
                     if (over) help = Labels.help(s.name);
                     box(context, x + 3, y, x + panelWidth() - 3, y + setting - 2, over ? 0xF03A4964 : 0xE5262D3B);
                     String value = s.options != null ? s.options[(int) s.value] : typing == s ? typed + "_" : number(s.value);
-                    write(context, Labels.name(s.name), x + 5, y + 5, 0xFFB6BCC8);
-                    int right = x + panelWidth() - 18 - textRenderer.getWidth(Smooth.text(value));
-                    if (s.options != null && textRenderer.getWidth(Smooth.text(Labels.name(s.name) + value)) > panelWidth() - 36) {
-                        write(context, value, x + 5, y + 13, 0xFF8DBBFF);
-                    } else {
-                        write(context, value, right, y + 8, 0xFF8DBBFF);
-                    }
+                    String label = fitText(Labels.name(s.name), panelWidth() - 45);
+                    write(context, label, x + 6, y + 4, 0xFFBFC8D8);
+                    int valueWidth = textRenderer.getWidth(Smooth.text(value));
+                    write(context, fitText(value, panelWidth() - 45), x + panelWidth() - 7 - Math.min(valueWidth, panelWidth() - 45), y + 4, 0xFF9CC5FF);
                     if (s.options == null) {
-                        int end = x + 2 + (int) ((panelWidth() - 4) * (s.value - s.min) / (s.max - s.min));
-                        context.fill(x + 5, y + 22, x + panelWidth() - 5, y + 24, 0xFF454C5E);
-                        context.fill(x + 18, y + 29, end, y + 31, 0xFF5B93F0);
-                        box(context, end - 2, y + 20, end + 2, y + 26, 0xFFFFFFFF);
+                        int trackLeft = x + 7;
+                        int trackRight = x + panelWidth() - 7;
+                        float range = Math.max(0.001f, s.max - s.min);
+                        int end = trackLeft + (int) ((trackRight - trackLeft) * (s.value - s.min) / range);
+                        context.fill(trackLeft, y + 16, trackRight, y + 18, 0xFF454C5E);
+                        context.fill(trackLeft, y + 16, Math.max(trackLeft, end), y + 18, 0xFF5B93F0);
+                        box(context, end - 2, y + 14, end + 2, y + 21, 0xFFFFFFFF);
                     }
                     y += setting;
                     if (s.options == null || !s.open) continue;
@@ -177,7 +193,7 @@ public class MenuScreen extends Screen {
         for (int c = 0; c < CATEGORIES.length; c++) {
             int x = panelX(c);
             if (click.x() < x || click.x() >= x + panelWidth()) continue;
-            int y = top() + 35 - scroll;
+            int y = top() + 38 - scroll;
             for (Module m : Module.ALL) {
                 if (!shown(m, CATEGORIES[c])) continue;
                 if (click.y() >= y && click.y() < y + row) {
