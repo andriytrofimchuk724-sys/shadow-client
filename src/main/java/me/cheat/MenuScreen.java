@@ -33,8 +33,15 @@ public class MenuScreen extends Screen {
     }
 
     private int rowHeight() { return Math.max(20, (int) (height * 0.064f)); }
-    // Each setting is now a single clean row; sliders live inside this height.
+    // Settings stay compact; option popups use their own shorter rows.
     private int settingHeight() { return Math.max(22, (int) (height * 0.064f)); }
+    private int optionHeight() { return Math.max(14, Math.min(18, (int) (height * 0.048f))); }
+
+    private boolean isBinaryChoice(Module.Setting setting) {
+        if (setting.options == null || setting.options.length != 2) return false;
+        return "OFF".equalsIgnoreCase(setting.options[0])
+                && "ON".equalsIgnoreCase(setting.options[1]);
+    }
     private int top() { return (int) (height * 0.205f); }
 
     private int panelHeight() { return (int) (height * 0.60f); }
@@ -77,14 +84,39 @@ public class MenuScreen extends Screen {
         if (textRenderer.getWidth(Smooth.text(value)) <= maxWidth) return value;
         String suffix = "…";
         int available = maxWidth - textRenderer.getWidth(Smooth.text(suffix));
-        if (available <= 0) return suffix;
+        if (available <= 0) return "";
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < value.length(); i++) {
             String next = result.toString() + value.charAt(i);
             if (textRenderer.getWidth(Smooth.text(next)) > available) break;
             result.append(value.charAt(i));
         }
-        return result.length() == 0 ? suffix : result + suffix;
+        return result.length() == 0 ? "" : result + suffix;
+    }
+
+    // Draw a three-dot settings button without relying on glyphs missing from custom fonts.
+    private void drawMoreIcon(DrawContext context, int centerX, int centerY, boolean active) {
+        box(context, centerX - 8, centerY - 7, centerX + 8, centerY + 7,
+                active ? 0xAA345F9E : 0x663B465A);
+        int dot = active ? 0xFFEAF3FF : 0xFFBCC7D8;
+        // Each dot is drawn as a tiny rounded pixel-circle, not a font square.
+        for (int offset : new int[]{-4, 0, 4}) {
+            context.fill(centerX + offset, centerY - 1, centerX + offset + 2, centerY, dot);
+            context.fill(centerX + offset - 1, centerY, centerX + offset + 3, centerY + 1, dot);
+            context.fill(centerX + offset, centerY + 1, centerX + offset + 2, centerY + 2, dot);
+        }
+    }
+
+    private void drawBinarySwitch(DrawContext context, Module.Setting setting, int x, int y, int rowHeight) {
+        boolean enabled = (int) setting.value == 1;
+        int right = x + panelWidth() - 7;
+        int left = right - 32;
+        int top = y + Math.max(3, (rowHeight - 15) / 2);
+        box(context, left, top, right, top + 15, enabled ? 0xFF315F9E : 0xFF343B49);
+        write(context, enabled ? "ON" : "OFF", left + 4, top + 3,
+                enabled ? 0xFFEAF4FF : 0xFFB8C0CE);
+        int knobX = enabled ? right - 6 : left + 3;
+        box(context, knobX, top + 5, knobX + 3, top + 10, 0xFFFFFFFF);
     }
 
     @Override
@@ -112,34 +144,52 @@ public class MenuScreen extends Screen {
                 boolean hover = mouseX >= x && mouseX < x + panelWidth() && mouseY >= y && mouseY < y + row;
                 if (m.on || hover) box(context, x + 2, y, x + panelWidth() - 2, y + row - 2, m.on ? 0xD04A78C8 : 0x503E485A);
                 context.fill(x + 5, y + row - 2, x + panelWidth() - 5, y + row - 1, 0x24FFFFFF);
-                context.drawTextWithShadow(textRenderer, Smooth.text(fitText(m.name, panelWidth() - 31)), x + 6, y + 6, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
-                context.drawTextWithShadow(textRenderer, Smooth.text("⋯"), x + panelWidth() - 15, y + 5, 0xFFD5DCE8);
+                context.drawTextWithShadow(textRenderer, Smooth.text(fitText(m.name, panelWidth() - 34)), x + 6, y + 6, m.on ? 0xFFFFFFFF : 0xFFB8BFCC);
+                drawMoreIcon(context, x + panelWidth() - 12, y + row / 2 - 1, m.expanded || hover);
                 y += row;
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
                     boolean over = mouseX >= x && mouseX < x + panelWidth() && mouseY >= y && mouseY < y + setting;
                     if (over) help = Labels.help(s.name);
                     box(context, x + 3, y, x + panelWidth() - 3, y + setting - 2, over ? 0xF03A4964 : 0xE5262D3B);
+                    boolean binaryChoice = isBinaryChoice(s);
                     String value = s.options != null ? s.options[(int) s.value] : typing == s ? typed + "_" : number(s.value);
-                    String label = fitText(Labels.name(s.name), panelWidth() - 45);
+                    int labelSpace = binaryChoice ? panelWidth() - 46 : panelWidth() - 43;
+                    String label = fitText(Labels.name(s.name), labelSpace);
                     write(context, label, x + 6, y + 4, 0xFFBFC8D8);
-                    int valueWidth = textRenderer.getWidth(Smooth.text(value));
-                    write(context, fitText(value, panelWidth() - 45), x + panelWidth() - 7 - Math.min(valueWidth, panelWidth() - 45), y + 4, 0xFF9CC5FF);
-                    if (s.options == null) {
+                    if (binaryChoice) {
+                        drawBinarySwitch(context, s, x, y, setting);
+                    } else if (s.options != null) {
+                        int chipRight = x + panelWidth() - 7;
+                        int chipLeft = chipRight - Math.min(43, panelWidth() / 2);
+                        box(context, chipLeft, y + 3, chipRight, y + setting - 4,
+                                s.open ? 0xFF345F99 : 0xFF30394A);
+                        write(context, fitText(value, Math.max(12, chipRight - chipLeft - 10)), chipLeft + 4, y + 4, 0xFFBFD9FF);
+                        // Small chevron made of pixels, not a font glyph.
+                        int ax = chipRight - 7;
+                        context.fill(ax, y + setting / 2 - 1, ax + 1, y + setting / 2, 0xFFD9E7FA);
+                        context.fill(ax + 1, y + setting / 2, ax + 2, y + setting / 2 + 1, 0xFFD9E7FA);
+                        context.fill(ax + 2, y + setting / 2 - 1, ax + 3, y + setting / 2, 0xFFD9E7FA);
+                    } else {
+                        int valueWidth = textRenderer.getWidth(Smooth.text(value));
+                        write(context, fitText(value, panelWidth() - 45), x + panelWidth() - 7 - Math.min(valueWidth, panelWidth() - 45), y + 4, 0xFF9CC5FF);
                         int trackLeft = x + 7;
                         int trackRight = x + panelWidth() - 7;
                         float range = Math.max(0.001f, s.max - s.min);
                         int end = trackLeft + (int) ((trackRight - trackLeft) * (s.value - s.min) / range);
-                        context.fill(trackLeft, y + 16, trackRight, y + 18, 0xFF454C5E);
-                        context.fill(trackLeft, y + 16, Math.max(trackLeft, end), y + 18, 0xFF5B93F0);
-                        box(context, end - 2, y + 14, end + 2, y + 21, 0xFFFFFFFF);
+                        context.fill(trackLeft, y + setting - 6, trackRight, y + setting - 4, 0xFF454C5E);
+                        context.fill(trackLeft, y + setting - 6, Math.max(trackLeft, end), y + setting - 4, 0xFF5B93F0);
+                        box(context, end - 2, y + setting - 8, end + 2, y + setting - 2, 0xFFFFFFFF);
                     }
                     y += setting;
-                    if (s.options == null || !s.open) continue;
+                    if (s.options == null || binaryChoice || !s.open) continue;
+                    int optionHeight = optionHeight();
                     for (int i = 0; i < s.options.length; i++) {
-                        box(context, x + 3, y, x + panelWidth() - 3, y + row - 1, i == (int) s.value ? 0xFF4A78C8 : 0xFF2A3040);
-                        write(context, s.options[i], x + 5, y + 3, 0xFFFFFFFF);
-                        y += row;
+                        box(context, x + 8, y, x + panelWidth() - 8, y + optionHeight - 1,
+                                i == (int) s.value ? 0xFF426FAE : 0xFF252D3B);
+                        write(context, fitText(s.options[i], panelWidth() - 28), x + 13, y + 2,
+                                i == (int) s.value ? 0xFFFFFFFF : 0xFFC4CCDA);
+                        y += optionHeight;
                     }
                 }
                 String key = m.key < 0 ? "NONE" : InputUtil.Type.KEYSYM.createFromCode(m.key).getLocalizedText().getString();
@@ -210,7 +260,10 @@ public class MenuScreen extends Screen {
                 if (!m.expanded) continue;
                 for (Module.Setting s : m.settings) {
                     if (click.y() >= y && click.y() < y + setting) {
-                        if (s.options != null) {
+                        if (isBinaryChoice(s)) {
+                            s.value = (int) s.value == 0 ? 1 : 0;
+                            s.open = false;
+                        } else if (s.options != null) {
                             s.open = !s.open;
                         } else if (click.button() == 1) {
                             typing = s;
@@ -222,14 +275,15 @@ public class MenuScreen extends Screen {
                         return true;
                     }
                     y += setting;
-                    if (s.options == null || !s.open) continue;
+                    if (s.options == null || isBinaryChoice(s) || !s.open) continue;
+                    int optionHeight = optionHeight();
                     for (int i = 0; i < s.options.length; i++) {
-                        if (click.y() >= y && click.y() < y + row) {
+                        if (click.y() >= y && click.y() < y + optionHeight) {
                             s.value = i;
                             s.open = false;
                             return true;
                         }
-                        y += row;
+                        y += optionHeight;
                     }
                 }
                 if (click.y() >= y && click.y() < y + row) {
