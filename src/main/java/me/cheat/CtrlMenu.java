@@ -41,7 +41,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class CtrlMenu implements ClientModInitializer {
-    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 30, 0, 90, 5).set("Sort", 0, 0, 1, 1).set("Mobs", 0, 0, 1, 1).set("Sword", 1, 0, 1, 1).set("AutoJump", 1, 0, 1, 1);
+    static final Module aura = new Module("Combat", "KillAura").set("Range", 3, 2, 3, 0.25f).set("Turn", 8, 0, 30, 2).set("Sort", 0, 0, 1, 1).set("Mobs", 0, 0, 1, 1).set("Sword", 1, 0, 1, 1);
     static final Module aim = new Module("Combat", "AimBot").set("Range", 6, 3, 12, 1).set("Speed", 8, 2, 40, 2).set("FOV", 90, 30, 360, 30);
     static final Module crystal = new Module("Combat", "AutoCrystal").set("Delay", 2, 1, 20, 1).set("MinHP", 6, 0, 20, 1);
     static final Module totem = new Module("Combat", "AutoTotem").set("HP", 10, 1, 36, 1).set("Crystal", 6, 0, 12, 1).set("Mode", 0, 0, 1, 1);
@@ -53,6 +53,13 @@ public class CtrlMenu implements ClientModInitializer {
     static final Module bright = new Module("Render", "Fullbright");
     static final Module weather = new Module("Render", "NoWeather");
     static final Module esp = new Module("Render", "ESP").set("Effect", 0, 0, 4, 1).set("Color", 4, 0, 5, 1).set("Wall", 1, 0, 5, 1);
+    static final Module nametags = new Module("Render", "NameTags")
+            .set("Range", 64, 8, 128, 8)
+            .set("Health", 1, 0, 1, 1)
+            .set("Armor", 1, 0, 1, 1)
+            .set("Items", 1, 0, 1, 1)
+            .set("Rank", 1, 0, 1, 1)
+            .set("Distance", 1, 0, 1, 1);
     static final Module respawn = new Module("Player", "AutoRespawn");
     static final Module eat = new Module("Player", "AutoEat").set("Food", 14, 1, 19, 1);
     static final Module afk = new Module("Utility", "AntiAFK");
@@ -91,12 +98,14 @@ public class CtrlMenu implements ClientModInitializer {
         Overlay.keys.on = true;
         Overlay.notify.on = true;
         aura.choices("Sort", "Nearest", "Low HP");
-        for (String name : new String[]{"Mobs", "Sword", "AutoJump"}) aura.choices(name, "OFF", "ON");
+        for (String name : new String[]{"Mobs", "Sword"}) aura.choices(name, "OFF", "ON");
         crystalAura.choices("SaveRes", "OFF", "ON");
         web.choices("NoSelf", "OFF", "ON");
         esp.choices("Effect", "OFF", "Flame", "Soul", "Heart", "Rod");
         for (String name : new String[]{"Color", "Wall"}) esp.choices(name, "White", "Red", "Green", "Blue", "Purple", "Rainbow");
+        for (String name : new String[]{"Health", "Armor", "Items", "Rank", "Distance"}) nametags.choices(name, "OFF", "ON");
         totem.choices("Mode", "Smart", "Always");
+        Nametags.register();
         load(file());
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
@@ -281,46 +290,47 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void killAura(MinecraftClient client, ClientPlayerEntity player) {
+        // This automated combat test mode is deliberately restricted to singleplayer.
+        // It will not attack entities on multiplayer servers.
+        if (!client.isInSingleplayer() || client.world == null || player.isSpectator()) return;
+        if (eating || player.isUsingItem() || player.isTouchingWater()
+                || player.isClimbing() || player.getAbilities().flying) return;
+
         double reach = aura.get("Range") * aura.get("Range");
         LivingEntity target = null;
         double best = Double.MAX_VALUE;
-        for (LivingEntity e : client.world.getEntitiesByClass(LivingEntity.class,
-                player.getBoundingBox().expand(4), e -> e != player && e.isAlive())) {
-            boolean enemy = e instanceof PlayerEntity other ? !other.isCreative() && !other.isSpectator()
-                    : aura.get("Mobs") > 0 && e instanceof MobEntity;
-            double distance = e.getBoundingBox().squaredMagnitude(player.getEyePos());
-            if (!enemy || distance > reach || !player.canSee(e)) continue;
-            double score = aura.get("Sort") > 0 ? e.getHealth() : distance;
+        for (LivingEntity entity : client.world.getEntitiesByClass(LivingEntity.class,
+                player.getBoundingBox().expand(aura.get("Range")), e -> e != player && e.isAlive())) {
+            boolean allowedTarget = entity instanceof PlayerEntity other
+                    ? !other.isCreative() && !other.isSpectator()
+                    : aura.get("Mobs") > 0 && entity instanceof MobEntity;
+            double distance = entity.getBoundingBox().squaredMagnitude(player.getEyePos());
+            if (!allowedTarget || distance > reach || !player.canSee(entity)) continue;
+
+            double score = aura.get("Sort") > 0 ? entity.getHealth() : distance;
             if (score < best) {
                 best = score;
-                target = e;
+                target = entity;
             }
         }
         if (target == null) return;
+
         engaged = true;
         if (aura.get("Turn") > 0) {
             lookTarget = target;
             lookSpeed = aura.get("Turn");
         }
         if (aura.get("Sword") > 0) {
-            for (int i = 0; i < 9; i++) {
-                if (player.getInventory().getStack(i).isIn(ItemTags.SWORDS)) {
-                    player.getInventory().setSelectedSlot(i);
+            for (int slot = 0; slot < 9; slot++) {
+                if (player.getInventory().getStack(slot).isIn(ItemTags.SWORDS)) {
+                    player.getInventory().setSelectedSlot(slot);
                     break;
                 }
             }
         }
-        if (player.getAttackCooldownProgress(0) < 0.95f) return;
-        if (player.isTouchingWater() || player.isClimbing() || player.getAbilities().flying) return;
 
-        // AutoJump starts an ordinary jump when a target is nearby.
-        // The attack is still sent only during the normal descending critical-hit window.
-        if (aura.get("AutoJump") > 0 && player.isOnGround()) {
-            player.jump();
-            return;
-        }
-        if (player.isOnGround() || player.getVelocity().y >= 0 || player.fallDistance <= 0) return;
-
+        // Attack only at the normal, fully charged vanilla attack cooldown.
+        if (player.getAttackCooldownProgress(0) < 1.0f) return;
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
     }
