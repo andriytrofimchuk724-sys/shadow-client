@@ -4,8 +4,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
@@ -41,9 +39,8 @@ final class Nametags {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.world == null || client.currentScreen != null) return;
 
-        VertexConsumerProvider consumers = context.consumers();
-        if (consumers == null) return;
-
+        // Minecraft 1.21.11 uses the world-render command queue for submitted text.
+        var textQueue = context.commandQueue().getBatchingQueue(0);
         var camera = client.gameRenderer.getCamera();
         Vec3d cameraPos = camera.getCameraPos();
         MatrixStack matrices = context.matrices();
@@ -69,23 +66,21 @@ final class Nametags {
             matrices.multiply(camera.getRotation());
             matrices.scale(-0.025f, -0.025f, 0.025f);
 
-            MatrixStack.Entry entry = matrices.peek();
-            var matrix = entry.getPositionMatrix();
             TextRenderer textRenderer = client.textRenderer;
             int y = 0;
             for (TagLine line : lines) {
                 int width = textRenderer.getWidth(line.text());
-                textRenderer.draw(
-                        line.text(),
+                textQueue.submitText(
+                        matrices,
                         -width / 2.0f,
                         y,
-                        line.color(),
+                        Text.literal(line.text()).asOrderedText(),
                         true,
-                        matrix,
-                        consumers,
                         TextRenderer.TextLayerType.SEE_THROUGH,
+                        0x00F000F0,
+                        line.color(),
                         PANEL,
-                        LightmapTextureManager.MAX_LIGHT_COORDINATE
+                        0
                 );
                 y -= 10;
             }

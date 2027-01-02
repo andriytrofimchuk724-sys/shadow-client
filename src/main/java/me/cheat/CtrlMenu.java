@@ -290,9 +290,9 @@ public class CtrlMenu implements ClientModInitializer {
     }
 
     private void killAura(MinecraftClient client, ClientPlayerEntity player) {
-        // This automated combat test mode is deliberately restricted to singleplayer.
-        // It will not attack entities on multiplayer servers.
-        if (!client.isInSingleplayer() || client.world == null || player.isSpectator()) return;
+        // Use the normal client interaction manager in both singleplayer and multiplayer.
+        // Server-side rules and protections remain authoritative.
+        if (client.world == null || client.interactionManager == null || player.isSpectator() || !player.isAlive()) return;
         if (eating || player.isUsingItem() || player.isTouchingWater()
                 || player.isClimbing() || player.getAbilities().flying) return;
 
